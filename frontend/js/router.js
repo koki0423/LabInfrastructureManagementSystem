@@ -1,12 +1,12 @@
 import { getAuthToken, hasAllCapabilities } from './auth_session.js?v=20260707-1';
 import { isMaintenanceModeEnabled } from './maintenance_mode.js';
 
-const MODULE_VERSION = '20261013-3';
+const MODULE_VERSION = '20261214-1';
 
 const loadRegistrationModule = () => import('../modules/registration/logic.js');
 const loadDisposalModule = () => import('../modules/disposal/logic.js');
 const loadItemListModule = () => import('../modules/item_list/logic.js');
-const loadLendReturnModule = () => import('../modules/lend_return/logic.js');
+const loadLendReturnModule = () => import(`../modules/lend_return/logic.js?v=${MODULE_VERSION}`);
 const loadCommonModule = () => import('../modules/common/logic.js');
 const loadAdminModule = () => import(`../modules/admin/logic.js?v=${MODULE_VERSION}`);
 const loadMainMenuModule = () => import('../modules/main/logic.js');
@@ -113,7 +113,7 @@ const routes = {
 
     // 借用フロー
     'lend-history': {
-        path: 'modules/lend_return/lend_history.html',
+        path: `modules/lend_return/lend_history.html?v=${MODULE_VERSION}`,
         title: '借りた履歴',
         loader: loadLendReturnModule,
         init: (module) => module.initLendReturn('lend-history')
@@ -133,7 +133,7 @@ const routes = {
 
     // 返却フロー
     'return-history': {
-        path: 'modules/lend_return/return_history.html',
+        path: `modules/lend_return/return_history.html?v=${MODULE_VERSION}`,
         title: '返した履歴',
         loader: loadLendReturnModule,
         init: (module) => module.initLendReturn('return-history')

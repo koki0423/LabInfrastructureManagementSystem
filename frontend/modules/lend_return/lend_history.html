@@ -15,14 +15,8 @@
         </div>
     </div>
 
-    <div class="history-filter-toggle-row">
-        <button type="button" id="lend-history-query-toggle-btn" class="back-btn" aria-expanded="false" onclick="LendReturnController.toggleLendHistoryFilters()">
-            絞り込み条件を開く
-        </button>
-    </div>
-
-    <form id="lend-history-query-form" class="history-filter-panel" onsubmit="event.preventDefault(); LendReturnController.applyLendHistoryFilters();" hidden>
-        <div class="history-filter-grid">
+    <form id="lend-history-query-form" class="search-query-form history-query-form" onsubmit="event.preventDefault(); LendReturnController.applyLendHistoryFilters();">
+        <div class="search-query-grid">
             <div class="form-group">
                 <label for="lend-history-query-mgmt">備品番号</label>
                 <input type="text" id="lend-history-query-mgmt" placeholder="例: PC-0001">
@@ -31,21 +25,28 @@
                 <label for="lend-history-query-name">備品名</label>
                 <input type="text" id="lend-history-query-name" placeholder="例: ノートPC">
             </div>
-            <div class="form-group">
-                <label for="lend-history-query-borrower">貸出先</label>
-                <input type="text" id="lend-history-query-borrower" placeholder="例: 24A1234">
-            </div>
-            <div class="form-group">
-                <label for="lend-history-date-from">貸出日 From</label>
-                <input type="date" id="lend-history-date-from">
-            </div>
-            <div class="form-group">
-                <label for="lend-history-date-to">貸出日 To</label>
-                <input type="date" id="lend-history-date-to">
-            </div>
         </div>
-        <div class="history-filter-actions">
-            <button type="button" id="lend-history-clear-btn" class="back-btn" onclick="LendReturnController.clearLendHistoryFilters()">条件クリア</button>
+
+        <details class="search-query-details">
+            <summary>詳細条件を指定する<span class="history-details-active" hidden>（適用中）</span></summary>
+            <div class="search-query-grid search-query-detail-grid">
+                <div class="form-group">
+                    <label for="lend-history-query-borrower">貸出先</label>
+                    <input type="text" id="lend-history-query-borrower" placeholder="例: 24A1234">
+                </div>
+                <div class="form-group">
+                    <label for="lend-history-date-from">貸出日 From</label>
+                    <input type="date" id="lend-history-date-from">
+                </div>
+                <div class="form-group">
+                    <label for="lend-history-date-to">貸出日 To</label>
+                    <input type="date" id="lend-history-date-to">
+                </div>
+            </div>
+        </details>
+
+        <div class="search-query-actions">
+            <button type="button" id="lend-history-clear-btn" class="back-btn" onclick="LendReturnController.clearLendHistoryFilters()">条件をクリア</button>
             <button type="submit" id="lend-history-apply-btn" class="primary-btn">絞り込む</button>
         </div>
     </form>
