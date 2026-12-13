@@ -15,9 +15,10 @@ type CreateAssetMasterRequest struct {
 // AdminAssetMasterEditRequest は、管理者画面から備品マスタと個体の識別情報を
 // まとめて更新するためのリクエストです。シリアル番号は空文字で送ると未設定に戻せます。
 type AdminAssetMasterEditRequest struct {
-	Name    string  `json:"name" binding:"required"`
-	Serial  *string `json:"serial" binding:"required"`
-	GenreID uint    `json:"genre_id" binding:"required"`
+	UniversityAssetNumber *string `json:"university_asset_number,omitempty"`
+	Name                  string  `json:"name" binding:"required"`
+	Serial                *string `json:"serial" binding:"required"`
+	GenreID               uint    `json:"genre_id" binding:"required"`
 }
 
 type CreateAssetRequest struct {
@@ -55,31 +56,33 @@ type CreateAssetSetRequest struct {
 // ===== Responses =====
 
 type AssetMasterResponse struct {
-	AssetMasterID        uint64    `json:"asset_master_id"`
-	ManagementNumber     string    `json:"management_number"`
-	Name                 string    `json:"name"`
-	ManagementCategoryID uint      `json:"management_category_id"`
-	GenreID              uint      `json:"genre_id"`
-	Manufacturer         string    `json:"manufacturer"`
-	Model                *string   `json:"model,omitempty"`
-	CreatedAt            time.Time `json:"created_at"`
+	UniversityAssetNumber *string   `json:"university_asset_number"`
+	AssetMasterID         uint64    `json:"asset_master_id"`
+	ManagementNumber      string    `json:"management_number"`
+	Name                  string    `json:"name"`
+	ManagementCategoryID  uint      `json:"management_category_id"`
+	GenreID               uint      `json:"genre_id"`
+	Manufacturer          string    `json:"manufacturer"`
+	Model                 *string   `json:"model,omitempty"`
+	CreatedAt             time.Time `json:"created_at"`
 }
 
 type AssetResponse struct {
-	AssetID          uint64     `json:"asset_id"`
-	AssetMasterID    uint64     `json:"asset_master_id"`
-	ManagementNumber string     `json:"management_number"` //なんかで必要になったから入れたんだけど用途忘れた．削除禁止
-	Name             string     `json:"name"`              //フロントエンドで必要になったから追加．責任分離の観点から将来的に消したい
-	Serial           *string    `json:"serial,omitempty"`
-	Quantity         uint       `json:"quantity"`
-	PurchasedAt      time.Time  `json:"purchased_at"`
-	StatusID         uint       `json:"status_id"`
-	Owner            string     `json:"owner"`
-	DefaultLocation  string     `json:"default_location"`
-	Location         *string    `json:"location,omitempty"`
-	LastCheckedAt    *time.Time `json:"last_checked_at,omitempty"`
-	LastCheckedBy    *string    `json:"last_checked_by,omitempty"`
-	Notes            *string    `json:"notes,omitempty"`
+	UniversityAssetNumber *string    `json:"university_asset_number,omitempty"`
+	AssetID               uint64     `json:"asset_id"`
+	AssetMasterID         uint64     `json:"asset_master_id"`
+	ManagementNumber      string     `json:"management_number"` //なんかで必要になったから入れたんだけど用途忘れた．削除禁止
+	Name                  string     `json:"name"`              //フロントエンドで必要になったから追加．責任分離の観点から将来的に消したい
+	Serial                *string    `json:"serial,omitempty"`
+	Quantity              uint       `json:"quantity"`
+	PurchasedAt           time.Time  `json:"purchased_at"`
+	StatusID              uint       `json:"status_id"`
+	Owner                 string     `json:"owner"`
+	DefaultLocation       string     `json:"default_location"`
+	Location              *string    `json:"location,omitempty"`
+	LastCheckedAt         *time.Time `json:"last_checked_at,omitempty"`
+	LastCheckedBy         *string    `json:"last_checked_by,omitempty"`
+	Notes                 *string    `json:"notes,omitempty"`
 }
 
 type AssetSetResponse struct {
@@ -147,6 +150,7 @@ type Page struct {
 }
 
 type AssetSearchQuery struct {
+	UniversityAssetNumber  *string
 	Q                      *string
 	ManagementNumber       *string
 	ManagementNumberPrefix *string

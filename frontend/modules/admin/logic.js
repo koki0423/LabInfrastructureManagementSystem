@@ -137,7 +137,7 @@ function renderMasterSearchResults() {
     }
 
     if (adminState.masterSearchResults.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="5" class="table-empty-state">該当する備品はありません</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="6" class="table-empty-state">該当する備品はありません</td></tr>';
         return;
     }
 
@@ -153,6 +153,7 @@ function renderMasterSearchResults() {
         return `
             <tr>
                 <td>${escapeHtml(managementNumber)}</td>
+                <td>${escapeHtml(master.university_asset_number || '-')}</td>
                 <td>${escapeHtml(master.name || asset.name || '-')}</td>
                 <td>${escapeHtml(asset.serial || '-')}</td>
                 <td>${escapeHtml(genreLabel)}</td>
@@ -488,6 +489,7 @@ window.AdminController = {
             document.getElementById('admin-master-edit-current-number').value = master.management_number || asset.management_number || '';
             document.getElementById('admin-master-edit-name').value = master.name || asset.name || '';
             document.getElementById('admin-master-edit-serial').value = asset.serial || '';
+            document.getElementById('admin-master-edit-university-number').value = master.university_asset_number || '';
             hidePageFeedback('admin-master-edit-modal-feedback');
             this.updateManagementNumberPreview();
 
@@ -552,6 +554,7 @@ window.AdminController = {
         const asset = target.asset || {};
         const name = document.getElementById('admin-master-edit-name').value.trim();
         const serial = document.getElementById('admin-master-edit-serial').value.trim();
+        const universityNumber = document.getElementById('admin-master-edit-university-number').value.trim();
         const genreID = Number(document.getElementById('admin-master-edit-genre').value);
         const genre = adminState.genres.find((entry) => getGenreId(entry) === genreID);
         const currentGenreID = Number(master.genre_id);
@@ -569,7 +572,7 @@ window.AdminController = {
         const nextNumber = replaceManagementNumberPrefix(currentNumber, getGenreCode(genre));
         const confirmed = await confirmAction({
             title: '備品マスタ更新確認',
-            message: `備品名・シリアル番号・ジャンルを更新しますか？\n管理番号: ${currentNumber} → ${nextNumber}\nジャンルを変更した場合は、旧管理番号のラベルを再発行してください。`,
+            message: `備品情報を更新しますか？\n研究室管理番号: ${currentNumber} → ${nextNumber}\n大学資産管理番号: ${master.university_asset_number || '未設定'} → ${universityNumber || '未設定'}`,
             confirmLabel: '更新する',
             cancelLabel: 'キャンセル',
             tone: 'warning'
@@ -584,6 +587,7 @@ window.AdminController = {
                 API.assets.updateMasterEdit(asset.asset_id, {
                     name,
                     serial,
+                    ...(universityNumber !== (master.university_asset_number || '') && { university_asset_number: universityNumber }),
                     genre_id: genreID
                 })
             ));

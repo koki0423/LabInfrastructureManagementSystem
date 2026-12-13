@@ -124,7 +124,14 @@ func (s *Service) EditAssetMasterIdentification(ctx context.Context, assetID uin
 		return AssetSetResponse{}, ErrInvalid("genre_id is required")
 	}
 
-	out, err := s.store.UpdateAssetMasterIdentificationTx(ctx, assetID, name, serial, in.GenreID)
+	if in.UniversityAssetNumber != nil {
+		number := strings.TrimSpace(*in.UniversityAssetNumber)
+		if utf8.RuneCountInString(number) > 64 {
+			return AssetSetResponse{}, ErrInvalid("大学資産管理番号は64文字以内で入力してください。")
+		}
+		in.UniversityAssetNumber = &number
+	}
+	out, err := s.store.UpdateAssetMasterIdentificationTx(ctx, assetID, name, serial, in.GenreID, in.UniversityAssetNumber)
 	if err != nil {
 		if err == sql.ErrNoRows {
 			return AssetSetResponse{}, ErrNotFound("asset or genre not found")

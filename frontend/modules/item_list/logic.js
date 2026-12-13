@@ -11,6 +11,7 @@ import { loadViewState, saveViewState } from '../../js/view_state.js';
 const ITEM_SEARCH_INPUT_SELECTORS = {
     q: '#item-search-keyword',
     managementNumber: '#item-search-management-number',
+    universityAssetNumber: '#item-search-university-number',
     genreId: '#item-search-genre',
     manufacturer: '#item-search-manufacturer',
     model: '#item-search-model',
@@ -25,6 +26,7 @@ const ITEM_SEARCH_INPUT_SELECTORS = {
 const ITEM_SEARCH_PARAM_MAP = {
     q: 'q',
     managementNumber: 'management_number',
+    universityAssetNumber: 'university_asset_number',
     genreId: 'genre_id',
     manufacturer: 'manufacturer',
     model: 'model',
@@ -198,7 +200,7 @@ function applyItemSearchQueryToInputs() {
     });
 
     const hasDetailedCondition = [
-        'managementNumber', 'manufacturer', 'model', 'serial', 'owner',
+        'managementNumber', 'universityAssetNumber', 'manufacturer', 'model', 'serial', 'owner',
         'location', 'defaultLocation', 'purchasedFrom', 'purchasedTo'
     ].some((key) => itemListState.search.query[key]);
     const details = document.querySelector('#item-list-search-form details');
@@ -244,6 +246,7 @@ function flattenSearchResult(result) {
         asset_id: asset.asset_id,
         asset_master_id: asset.asset_master_id || master.asset_master_id,
         management_number: asset.management_number || master.management_number || '',
+        university_asset_number: master.university_asset_number,
         name: asset.name || master.name || '',
         serial: asset.serial || '',
         status_id: asset.status_id,
@@ -442,7 +445,7 @@ async function loadItemPage(page = 1) {
         updateItemListSummary();
 
         if (tbody) {
-            tbody.innerHTML = '<tr><td colspan="6" class="table-empty-state table-empty-state-error">データの取得に失敗しました</td></tr>';
+            tbody.innerHTML = '<tr><td colspan="8" class="table-empty-state table-empty-state-error">データの取得に失敗しました</td></tr>';
         }
     } finally {
         if (loader) {
@@ -659,26 +662,20 @@ window.ItemListController = {
         await loadItemPage(1);
     },
 
-    editByIndex(index) {
+    async editByIndex(index) {
         const item = itemListState.items[index];
         if (!item) {
             showPageFeedback('item-list-feedback', '対象データが見つかりません。', 'error');
             return;
         }
 
-        this.edit(item.management_number || item.asset_id);
-    },
-
-    // 詳細・編集モーダルを開く
-    async edit(managementNumber) {
         try {
             hidePageFeedback('item-list-feedback');
-            const data = await API.assets.getPair(managementNumber);
-            const asset = data.asset;
-            const master = data.master;
+            const asset = await API.assets.getById(item.asset_id);
 
             document.getElementById('edit-asset-id').value = asset.asset_id;
-            document.getElementById('edit-name').value = master.name || '';
+            document.getElementById('edit-name').value = asset.name || '';
+            document.getElementById('edit-university-number').value = asset.university_asset_number || '-';
             document.getElementById('edit-code').value = asset.management_number;
             document.getElementById('edit-serial').value = asset.serial || '-';
             document.getElementById('disp-current-location').value = asset.location || '-';
@@ -1006,7 +1003,7 @@ function renderList() {
     updateItemSearchSummary();
 
     if (itemListState.items.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="6" class="table-empty-state">該当する備品はありません</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="8" class="table-empty-state">該当する備品はありません</td></tr>';
         if (paginationDiv) {
             paginationDiv.innerHTML = '';
         }
@@ -1028,12 +1025,14 @@ function renderList() {
         return `
             <tr>
                 <td>${escapeHtml(displayId)}</td>
+                <td>${escapeHtml(item.university_asset_number || '-')}</td>
                 <td>${escapeHtml(displayName)}</td>
                 <td class="item-list-serial-cell">${escapeHtml(displaySerial)}</td>
                 <td class="item-list-qty-cell">${escapeHtml(displayQty)}</td>
                 <td class="item-list-status-cell">
                     <span class="status-badge ${statusObj.class}">${statusObj.name}</span>
                 </td>
+                <td>${escapeHtml(item.location || item.default_location || '-')}</td>
                 <td class="history-action-cell">
                     <div class="item-list-action-group">
                         <button class="sm-btn" onclick="ItemListController.editByIndex(${index})">詳細</button>

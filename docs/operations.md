@@ -72,4 +72,6 @@ sudo limsctl backup /mnt/google-drive/lims-backups
 
 ## 更新時の扱い
 
-`postinst` はユーザー作成、ディレクトリ作成、案内表示だけを行い、コンテナ起動・DB初期化・migrationは実行しません。更新後は `sudo limsctl restart` を実行します。既存の `/etc/lims/lims.env` は更新で上書きせず、従来の `root` 接続設定も維持します。既存DBの初期管理者は更新で自動変更されないため、旧版から更新した環境では `sudo limsctl inituser sys-super-admin` を実行して初期管理者パスワードを再発行してください。別ユーザーの作成または復旧が必要な場合は、`sudo limsctl inituser <ユーザー名>` を実行します。v1.0.0には初回SQL以外のmigrationはないため、将来のスキーマ変更時は、データを破壊しない専用migrationを`limsctl`に追加します。
+大学資産管理番号に対応した版では、`sudo limsctl restart`（または `start`）でMySQLの起動後、APIの起動前に備品マスタへ任意の番号列と一意インデックスを追加します。既存の備品は番号未設定のまま引き継ぎます。新規環境および適用済みの環境ではこの更新をスキップします。
+
+`postinst` はユーザー作成、ディレクトリ作成、案内表示だけを行い、コンテナ起動・DB初期化・migrationは実行しません。更新後は `sudo limsctl restart` を実行します。既存の `/etc/lims/lims.env` は更新で上書きせず、従来の `root` 接続設定も維持します。既存DBの初期管理者は更新で自動変更されないため、旧版から更新した環境では `sudo limsctl inituser sys-super-admin` を実行して初期管理者パスワードを再発行してください。別ユーザーの作成または復旧が必要な場合は、`sudo limsctl inituser <ユーザー名>` を実行します。
