@@ -12,13 +12,14 @@
         </div>
     </form>
 
-    <p class="sub-text">編集する個体を選択してください。備品名とジャンルは、同じ管理番号を持つ備品に共通して反映されます。</p>
+    <p class="sub-text">編集する個体を選択してください。備品名・ジャンル・大学資産管理番号は、同じ研究室管理番号を持つ備品に共通して反映されます。</p>
 
     <div class="history-list-shell admin-master-edit-table-shell">
         <table class="history-record-table admin-master-edit-table">
             <thead>
                 <tr>
-                    <th>管理番号</th>
+                    <th>研究室管理番号</th>
+                    <th>大学資産管理番号</th>
                     <th>備品名</th>
                     <th>シリアル番号</th>
                     <th>ジャンル</th>
@@ -26,7 +27,7 @@
                 </tr>
             </thead>
             <tbody id="admin-master-search-results">
-                <tr><td colspan="5" class="table-empty-state">検索条件を入力してください</td></tr>
+                <tr><td colspan="6" class="table-empty-state">検索条件を入力してください</td></tr>
             </tbody>
         </table>
     </div>
@@ -52,6 +53,10 @@
 
             <div class="info-block">
                 <h4>編集内容</h4>
+                <div class="form-group">
+                    <label for="admin-master-edit-university-number">大学資産管理番号（赤ラベル）</label>
+                    <input id="admin-master-edit-university-number" type="text" maxlength="64" placeholder="空欄で対応付けを解除">
+                </div>
                 <div class="form-group">
                     <label for="admin-master-edit-name">備品名</label>
                     <input id="admin-master-edit-name" type="text" maxlength="256" required>

@@ -129,7 +129,7 @@ func (h *Handler) ListAssetMasters(c *gin.Context) {
 }
 
 // @Summary      Edit an asset master and instance identification data
-// @Description  Updates the asset name, serial number, genre, and the genre-code prefix of the management number in one transaction. Requires assets.admin.
+// @Description  Updates the asset name, serial number, genre, and management-number prefix in one transaction. Omit university_asset_number to preserve it, or pass an empty string to clear it. Requires assets.admin.
 // @Tags         assets-admin
 // @Accept       json
 // @Produce      json
@@ -443,6 +443,7 @@ func (h *Handler) HandleImportAssets(c *gin.Context) {
 // @Produce      json
 // @Param        q                        query string false "Cross-field partial search on management_number, name, manufacturer, model, and serial"
 // @Param        management_number        query string false "Exact match on management number"
+// @Param        university_asset_number  query string false "Exact match on university asset number"
 // @Param        management_number_prefix query string false "Prefix match on management number"
 // @Param        asset_id                 query int    false "Exact match on asset ID"
 // @Param        asset_master_id          query int    false "Exact match on asset master ID"
@@ -534,6 +535,7 @@ func buildAssetSearchQuery(c *gin.Context) (AssetSearchQuery, error) {
 
 	q.Q = trimmedQueryValue(c, "q")
 	q.ManagementNumber = trimmedQueryValue(c, "management_number")
+	q.UniversityAssetNumber = trimmedQueryValue(c, "university_asset_number")
 	q.ManagementNumberPrefix = trimmedQueryValue(c, "management_number_prefix")
 	q.GenreCode = trimmedQueryValue(c, "genre_code")
 	q.GenreName = trimmedQueryValue(c, "genre_name")

@@ -155,3 +155,16 @@ func TestParseSearchTimeQueryValueRejectsInvalidFormat(t *testing.T) {
 		t.Fatal("expected invalid time format to fail")
 	}
 }
+
+func TestUniversityAssetNumberExactSearch(t *testing.T) {
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	c.Request = httptest.NewRequest(http.MethodGet, "/assets/search?university_asset_number=%2000Ab-5%20", nil)
+	q, err := buildAssetSearchQuery(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	query, args := buildSearchAssetsQuery(q)
+	if !strings.Contains(query, "m.university_asset_number = ?") || len(args) != 1 || args[0] != "00Ab-5" {
+		t.Fatalf("expected exact university number filter, got %s with %v", query, args)
+	}
+}

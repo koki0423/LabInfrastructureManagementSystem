@@ -23,8 +23,12 @@
             <summary>詳細条件を指定する</summary>
             <div class="search-query-grid search-query-detail-grid">
                 <div class="form-group">
-                    <label for="item-search-management-number">管理番号（完全一致）</label>
+                    <label for="item-search-management-number">研究室管理番号（完全一致）</label>
                     <input type="text" id="item-search-management-number" placeholder="例: OFS-20251101-0001">
+                </div>
+                <div class="form-group">
+                    <label for="item-search-university-number">大学資産管理番号（完全一致）</label>
+                    <input type="text" id="item-search-university-number" placeholder="赤ラベルの番号">
                 </div>
                 <div class="form-group">
                     <label for="item-search-manufacturer">メーカー</label>
@@ -98,11 +102,13 @@
         <table class="history-record-table item-list-record-table">
             <thead>
                 <tr>
-                    <th>備品番号</th>
+                    <th>研究室管理番号</th>
+                    <th>大学資産管理番号</th>
                     <th>備品名</th>
                     <th>シリアル番号</th>
                     <th>数量</th>
                     <th>状態</th>
+                    <th>現在地／標準保管場所</th>
                     <th class="history-action-cell">操作</th>
                 </tr>
             </thead>
@@ -132,8 +138,12 @@
                     <input type="text" id="edit-name" readonly class="readonly-input">
                 </div>
                 <div class="form-group">
-                    <label>管理番号</label>
+                    <label for="edit-code">研究室管理番号</label>
                     <input type="text" id="edit-code" readonly class="readonly-input">
+                </div>
+                <div class="form-group">
+                    <label for="edit-university-number">大学資産管理番号</label>
+                    <input type="text" id="edit-university-number" readonly class="readonly-input">
                 </div>
                 <div class="form-group">
                     <label>シリアル番号</label>

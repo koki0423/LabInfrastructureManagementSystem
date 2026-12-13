@@ -8,6 +8,8 @@ import (
 	"log"
 	"strings"
 	"time"
+
+	"github.com/go-sql-driver/mysql"
 )
 
 type Store struct{ db *sql.DB }
@@ -54,11 +56,11 @@ func (s *Store) UpdateMngToFinal(ctx context.Context, id uint64, tmpMng string, 
 // 3) 取得
 func (s *Store) GetMasterByID(ctx context.Context, id uint64) (*AssetMasterResponse, error) {
 	const q = `
-	SELECT asset_master_id, management_number, name, management_category_id, genre_id, manufacturer, model, created_at
+	SELECT asset_master_id, management_number, university_asset_number, name, management_category_id, genre_id, manufacturer, model, created_at
 	FROM assets_master WHERE asset_master_id = ?`
 	var out AssetMasterResponse
 	if err := s.db.QueryRowContext(ctx, q, id).Scan(
-		&out.AssetMasterID, &out.ManagementNumber, &out.Name, &out.ManagementCategoryID,
+		&out.AssetMasterID, &out.ManagementNumber, &out.UniversityAssetNumber, &out.Name, &out.ManagementCategoryID,
 		&out.GenreID, &out.Manufacturer, &out.Model, &out.CreatedAt,
 	); err != nil {
 		return nil, err
@@ -68,11 +70,11 @@ func (s *Store) GetMasterByID(ctx context.Context, id uint64) (*AssetMasterRespo
 
 func (s *Store) GetMasterByMng(ctx context.Context, mng string) (*AssetMasterResponse, error) {
 	const q = `
-	SELECT asset_master_id, management_number, name, management_category_id, genre_id, manufacturer, model, created_at
+	SELECT asset_master_id, management_number, university_asset_number, name, management_category_id, genre_id, manufacturer, model, created_at
 	FROM assets_master WHERE management_number = ?`
 	var r AssetMasterResponse
 	if err := s.db.QueryRowContext(ctx, q, mng).Scan(
-		&r.AssetMasterID, &r.ManagementNumber, &r.Name, &r.ManagementCategoryID, &r.GenreID,
+		&r.AssetMasterID, &r.ManagementNumber, &r.UniversityAssetNumber, &r.Name, &r.ManagementCategoryID, &r.GenreID,
 		&r.Manufacturer, &r.Model, &r.CreatedAt,
 	); err != nil {
 		if err == sql.ErrNoRows {
@@ -101,6 +103,7 @@ func (s *Store) UpdateAssetMasterIdentificationTx(
 	name string,
 	serial string,
 	genreID uint,
+	universityAssetNumber *string,
 ) (*AssetSetResponse, error) {
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	if err != nil {
@@ -166,6 +169,19 @@ func (s *Store) UpdateAssetMasterIdentificationTx(
 		}
 	}
 
+	if universityAssetNumber != nil {
+		_, err := tx.ExecContext(ctx, `
+			UPDATE assets_master SET university_asset_number = NULLIF(?, '')
+			WHERE asset_master_id = ?`, *universityAssetNumber, masterID)
+		if err != nil {
+			var duplicate *mysql.MySQLError
+			if errors.As(err, &duplicate) && duplicate.Number == 1062 {
+				return nil, ErrConflict("この大学資産管理番号は別の備品に登録されています。")
+			}
+			return nil, err
+		}
+	}
+
 	if _, err := tx.ExecContext(ctx, `
 		UPDATE assets_master
 		SET name = ?, genre_id = ?, management_number = ?
@@ -207,7 +223,7 @@ func (s *Store) ListMasters(ctx context.Context, p Page, q AssetSearchQuery) ([]
 
 	// --- 2. SELECT句の構築 ---
 	sb.WriteString(`
-	SELECT asset_master_id, management_number, name, management_category_id, genre_id, manufacturer, model, created_at
+	SELECT asset_master_id, management_number, university_asset_number, name, management_category_id, genre_id, manufacturer, model, created_at
 	FROM assets_master
 	WHERE 1=1
 	`)
@@ -251,7 +267,7 @@ func (s *Store) ListMasters(ctx context.Context, p Page, q AssetSearchQuery) ([]
 	for rows.Next() {
 		var r AssetMasterResponse
 		if err := rows.Scan(
-			&r.AssetMasterID, &r.ManagementNumber, &r.Name, &r.ManagementCategoryID, &r.GenreID,
+			&r.AssetMasterID, &r.ManagementNumber, &r.UniversityAssetNumber, &r.Name, &r.ManagementCategoryID, &r.GenreID,
 			&r.Manufacturer, &r.Model, &r.CreatedAt,
 		); err != nil {
 			return nil, 0, err
@@ -361,7 +377,7 @@ func (s *Store) CreateAssetTx(
 
 func (s *Store) GetAssetByID(ctx context.Context, id uint64) (*AssetResponse, error) {
 	const q = `
-	SELECT a.asset_id, a.asset_master_id, m.management_number, a.serial, a.quantity, a.purchased_at, a.status_id,
+	SELECT a.asset_id, a.asset_master_id, m.management_number, m.university_asset_number, m.name, a.serial, a.quantity, a.purchased_at, a.status_id,
 		a.owner, a.default_location, a.location, a.last_checked_at, a.last_checked_by, a.notes
 	FROM assets a
 	JOIN assets_master m ON m.asset_master_id = a.asset_master_id
@@ -370,7 +386,7 @@ func (s *Store) GetAssetByID(ctx context.Context, id uint64) (*AssetResponse, er
 	var serial, loc, lcb, notes sql.NullString
 	var lct sql.NullTime
 	if err := s.db.QueryRowContext(ctx, q, id).Scan(
-		&r.AssetID, &r.AssetMasterID, &r.ManagementNumber, &serial, &r.Quantity, &r.PurchasedAt, &r.StatusID,
+		&r.AssetID, &r.AssetMasterID, &r.ManagementNumber, &r.UniversityAssetNumber, &r.Name, &serial, &r.Quantity, &r.PurchasedAt, &r.StatusID,
 		&r.Owner, &r.DefaultLocation, &loc, &lct, &lcb, &notes,
 	); err != nil {
 		return nil, err
@@ -515,7 +531,7 @@ func (s *Store) ListAssets(ctx context.Context, q AssetSearchQuery, p Page) ([]A
 
 	// 一覧取得用 SQL
 	selectSQL := `
-	SELECT a.asset_id, a.asset_master_id, m.management_number,
+	SELECT a.asset_id, a.asset_master_id, m.management_number, m.university_asset_number,
 	COALESCE(m.name, '') as name,
 	a.serial, a.quantity, a.purchased_at, a.status_id,
 		a.owner, a.default_location, a.location, a.last_checked_at, a.last_checked_by, a.notes
@@ -539,7 +555,7 @@ func (s *Store) ListAssets(ctx context.Context, q AssetSearchQuery, p Page) ([]A
 		var serial, loc, lcb, notes sql.NullString
 		var lct sql.NullTime
 		if err := rows.Scan(
-			&r.AssetID, &r.AssetMasterID, &r.ManagementNumber, &r.Name, &serial, &r.Quantity, &r.PurchasedAt, &r.StatusID,
+			&r.AssetID, &r.AssetMasterID, &r.ManagementNumber, &r.UniversityAssetNumber, &r.Name, &serial, &r.Quantity, &r.PurchasedAt, &r.StatusID,
 			&r.Owner, &r.DefaultLocation, &loc, &lct, &lcb, &notes,
 		); err != nil {
 			return nil, 0, err
@@ -584,7 +600,7 @@ func (s *Store) GetAssetSetByMng(ctx context.Context, mng string) (*AssetSetResp
 	const q = `
 		SELECT
 			m.asset_master_id,
-			m.management_number, m.name, m.management_category_id, m.genre_id, m.manufacturer, m.model, m.created_at,
+			m.management_number, m.university_asset_number, m.name, m.management_category_id, m.genre_id, m.manufacturer, m.model, m.created_at,
 			a.asset_id, a.asset_master_id, a.serial, a.quantity, a.purchased_at, a.status_id,
 			a.owner, a.default_location, a.location, a.last_checked_at, a.last_checked_by, a.notes
 		FROM assets_master AS m
@@ -605,25 +621,26 @@ func (s *Store) GetAssetSetByMng(ctx context.Context, mng string) (*AssetSetResp
 
 	// 数値は一旦 unsigned に寄せて受ける（DB側が signed でも Scan は大体通る）
 	var (
-		masterID           uint64
-		managementNumber   string
-		name               string
-		managementCategory uint64
-		genreID            uint64
-		manufacturer       string
-		createdAt          time.Time
-		assetID            uint64
-		assetMasterID      uint64
-		quantity           uint64
-		purchasedAt        time.Time
-		statusID           uint64
-		owner              string
-		defaultLocation    string
+		masterID              uint64
+		managementNumber      string
+		universityAssetNumber *string
+		name                  string
+		managementCategory    uint64
+		genreID               uint64
+		manufacturer          string
+		createdAt             time.Time
+		assetID               uint64
+		assetMasterID         uint64
+		quantity              uint64
+		purchasedAt           time.Time
+		statusID              uint64
+		owner                 string
+		defaultLocation       string
 	)
 
 	err := row.Scan(
 		&masterID,
-		&managementNumber, &name, &managementCategory, &genreID, &manufacturer, &modelNS, &createdAt,
+		&managementNumber, &universityAssetNumber, &name, &managementCategory, &genreID, &manufacturer, &modelNS, &createdAt,
 		&assetID, &assetMasterID, &serialNS, &quantity, &purchasedAt, &statusID,
 		&owner, &defaultLocation, &locationNS, &lastCheckedAtNT, &lastCheckedByNS, &notesNS,
 	)
@@ -636,29 +653,31 @@ func (s *Store) GetAssetSetByMng(ctx context.Context, mng string) (*AssetSetResp
 
 	r := &AssetSetResponse{
 		Master: AssetMasterResponse{
-			AssetMasterID:        masterID,
-			ManagementNumber:     managementNumber,
-			Name:                 name,
-			ManagementCategoryID: uint(managementCategory),
-			GenreID:              uint(genreID),
-			Manufacturer:         manufacturer,
-			Model:                ptrString(modelNS),
-			CreatedAt:            createdAt,
+			AssetMasterID:         masterID,
+			ManagementNumber:      managementNumber,
+			UniversityAssetNumber: universityAssetNumber,
+			Name:                  name,
+			ManagementCategoryID:  uint(managementCategory),
+			GenreID:               uint(genreID),
+			Manufacturer:          manufacturer,
+			Model:                 ptrString(modelNS),
+			CreatedAt:             createdAt,
 		},
 		Asset: AssetResponse{
-			AssetID:          assetID,
-			AssetMasterID:    assetMasterID,
-			ManagementNumber: managementNumber, // SELECTに無いのでmaster側から入れる
-			Serial:           ptrString(serialNS),
-			Quantity:         uint(quantity),
-			PurchasedAt:      purchasedAt,
-			StatusID:         uint(statusID),
-			Owner:            owner,
-			DefaultLocation:  defaultLocation,
-			Location:         ptrString(locationNS),
-			LastCheckedAt:    ptrTime(lastCheckedAtNT),
-			LastCheckedBy:    ptrString(lastCheckedByNS),
-			Notes:            ptrString(notesNS),
+			UniversityAssetNumber: universityAssetNumber,
+			AssetID:               assetID,
+			AssetMasterID:         assetMasterID,
+			ManagementNumber:      managementNumber, // SELECTに無いのでmaster側から入れる
+			Serial:                ptrString(serialNS),
+			Quantity:              uint(quantity),
+			PurchasedAt:           purchasedAt,
+			StatusID:              uint(statusID),
+			Owner:                 owner,
+			DefaultLocation:       defaultLocation,
+			Location:              ptrString(locationNS),
+			LastCheckedAt:         ptrTime(lastCheckedAtNT),
+			LastCheckedBy:         ptrString(lastCheckedByNS),
+			Notes:                 ptrString(notesNS),
 		},
 	}
 
@@ -819,13 +838,14 @@ func (s *Store) SearchAssets(ctx context.Context, q AssetSearchQuery) ([]AssetSe
 		var notesNS sql.NullString
 
 		var (
-			masterID           uint64
-			managementNumber   string
-			name               string
-			managementCategory uint64
-			genreID            uint64
-			manufacturer       string
-			createdAt          time.Time
+			masterID              uint64
+			managementNumber      string
+			universityAssetNumber *string
+			name                  string
+			managementCategory    uint64
+			genreID               uint64
+			manufacturer          string
+			createdAt             time.Time
 
 			assetID       uint64
 			assetMasterID uint64
@@ -838,7 +858,7 @@ func (s *Store) SearchAssets(ctx context.Context, q AssetSearchQuery) ([]AssetSe
 
 		err = rows.Scan(
 			&masterID,
-			&managementNumber, &name, &managementCategory, &genreID, &manufacturer, &modelNS, &createdAt,
+			&managementNumber, &universityAssetNumber, &name, &managementCategory, &genreID, &manufacturer, &modelNS, &createdAt,
 			&assetID, &assetMasterID, &serialNS, &quantity, &purchasedAt, &statusID,
 			&owner, &defaultLoc, &locationNS, &lastCheckedAtNT, &lastCheckedByNS, &notesNS,
 		)
@@ -848,30 +868,32 @@ func (s *Store) SearchAssets(ctx context.Context, q AssetSearchQuery) ([]AssetSe
 
 		r := AssetSetResponse{
 			Master: AssetMasterResponse{
-				AssetMasterID:        masterID,
-				ManagementNumber:     managementNumber,
-				Name:                 name,
-				ManagementCategoryID: uint(managementCategory),
-				GenreID:              uint(genreID),
-				Manufacturer:         manufacturer,
-				Model:                ptrString(modelNS),
-				CreatedAt:            createdAt,
+				AssetMasterID:         masterID,
+				ManagementNumber:      managementNumber,
+				UniversityAssetNumber: universityAssetNumber,
+				Name:                  name,
+				ManagementCategoryID:  uint(managementCategory),
+				GenreID:               uint(genreID),
+				Manufacturer:          manufacturer,
+				Model:                 ptrString(modelNS),
+				CreatedAt:             createdAt,
 			},
 			Asset: AssetResponse{
-				AssetID:          assetID,
-				AssetMasterID:    assetMasterID,
-				ManagementNumber: managementNumber,
-				Name:             name,
-				Serial:           ptrString(serialNS),
-				Quantity:         uint(quantity),
-				PurchasedAt:      purchasedAt,
-				StatusID:         uint(statusID),
-				Owner:            owner,
-				DefaultLocation:  defaultLoc,
-				Location:         ptrString(locationNS),
-				LastCheckedAt:    ptrTime(lastCheckedAtNT),
-				LastCheckedBy:    ptrString(lastCheckedByNS),
-				Notes:            ptrString(notesNS),
+				UniversityAssetNumber: universityAssetNumber,
+				AssetID:               assetID,
+				AssetMasterID:         assetMasterID,
+				ManagementNumber:      managementNumber,
+				Name:                  name,
+				Serial:                ptrString(serialNS),
+				Quantity:              uint(quantity),
+				PurchasedAt:           purchasedAt,
+				StatusID:              uint(statusID),
+				Owner:                 owner,
+				DefaultLocation:       defaultLoc,
+				Location:              ptrString(locationNS),
+				LastCheckedAt:         ptrTime(lastCheckedAtNT),
+				LastCheckedBy:         ptrString(lastCheckedByNS),
+				Notes:                 ptrString(notesNS),
 			},
 		}
 
@@ -889,7 +911,7 @@ func buildSearchAssetsQuery(q AssetSearchQuery) (string, []any) {
 	const baseSelect = `
 		SELECT
 			m.asset_master_id,
-			m.management_number, m.name, m.management_category_id, m.genre_id, m.manufacturer, m.model, m.created_at,
+			m.management_number, m.university_asset_number, m.name, m.management_category_id, m.genre_id, m.manufacturer, m.model, m.created_at,
 			a.asset_id, a.asset_master_id, a.serial, a.quantity, a.purchased_at, a.status_id,
 			a.owner, a.default_location, a.location, a.last_checked_at, a.last_checked_by, a.notes
 		FROM assets_master AS m
@@ -915,6 +937,10 @@ func buildSearchAssetsQuery(q AssetSearchQuery) (string, []any) {
 	if q.ManagementNumberPrefix != nil {
 		where = append(where, "m.management_number LIKE ? ESCAPE '\\\\'")
 		args = append(args, escapeLike(*q.ManagementNumberPrefix)+"%")
+	}
+	if q.UniversityAssetNumber != nil {
+		where = append(where, "m.university_asset_number = ?")
+		args = append(args, *q.UniversityAssetNumber)
 	}
 	if q.AssetID != nil {
 		where = append(where, "a.asset_id = ?")

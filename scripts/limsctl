@@ -308,6 +308,25 @@ confirm_admin_reset() {
     [ "${confirmation}" = "${account_id}" ] || die "確認が一致しないため中止しました。"
 }
 
+university_asset_number_is_ready() {
+    local index_count
+    index_count="$(mysql_root_query "SELECT COUNT(*) FROM information_schema.statistics
+        WHERE table_schema = 'lims_v2' AND table_name = 'assets_master'
+        AND index_name = 'ux_am_university_asset_number' AND non_unique = 0
+        AND column_name = 'university_asset_number' AND seq_in_index = 1;")" || return 1
+    [ "${index_count}" = "1" ]
+}
+
+migrate_university_asset_number() {
+    if university_asset_number_is_ready; then
+        return
+    fi
+    info "大学資産管理番号の列と一意インデックスを追加します。"
+    # MySQL 8 / InnoDB applies both changes in one atomic ALTER.
+    mysql_root_execute < /usr/share/lims/db/migrations/20261213_university_asset_number.sql ||
+        university_asset_number_is_ready || die "大学資産管理番号のDB更新に失敗しました。"
+}
+
 start_lims() {
     require_root start
     ensure_docker
@@ -315,6 +334,9 @@ start_lims() {
     ensure_initialized
 
     info "LIMSを起動します。"
+    compose up -d db
+    wait_for_mysql
+    migrate_university_asset_number
     compose up -d --build --remove-orphans
 }
 

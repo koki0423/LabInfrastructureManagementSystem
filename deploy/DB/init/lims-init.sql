@@ -80,6 +80,7 @@ CREATE TABLE `usage_status` (
 CREATE TABLE `assets_master` (
   `asset_master_id` bigint unsigned NOT NULL AUTO_INCREMENT,
   `management_number` varchar(32) NOT NULL,
+  `university_asset_number` varchar(64) COLLATE utf8mb4_0900_bin DEFAULT NULL,
   `name` varchar(256) NOT NULL,
   `management_category_id` int unsigned NOT NULL,
   `genre_id` int unsigned NOT NULL,
@@ -87,6 +88,7 @@ CREATE TABLE `assets_master` (
   `model` varchar(128) DEFAULT NULL,
   `created_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`asset_master_id`),
+  UNIQUE KEY `ux_am_university_asset_number` (`university_asset_number`),
   KEY `idx_am_category` (`management_category_id`),
   KEY `idx_am_genre` (`genre_id`),
   KEY `idx_am_created_at` (`created_at`),
