@@ -9,6 +9,9 @@ import (
 	"strings"
 	"time"
 
+	"IRIS-backend/internal/asset_mgmt/inventory"
+	platformdb "IRIS-backend/internal/platform/db"
+
 	"github.com/go-sql-driver/mysql"
 )
 
@@ -339,7 +342,28 @@ func (s *Store) CreateAssetTx(
 	return assetID, managementNumber, nil
 }
 
+func (s *Store) ListAssetStatuses(ctx context.Context) ([]AssetStatusResponse, error) {
+	rows, err := s.db.QueryContext(ctx, "SELECT status_id, status_name, is_disabled FROM asset_statuses ORDER BY status_id")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := make([]AssetStatusResponse, 0, 6)
+	for rows.Next() {
+		var item AssetStatusResponse
+		if err := rows.Scan(&item.StatusID, &item.StatusName, &item.IsDisabled); err != nil {
+			return nil, err
+		}
+		items = append(items, item)
+	}
+	return items, rows.Err()
+}
+
 func (s *Store) GetAssetByID(ctx context.Context, id uint64) (*AssetResponse, error) {
+	return getAssetByID(ctx, s.db, id)
+}
+
+func getAssetByID(ctx context.Context, db platformdb.DBTX, id uint64) (*AssetResponse, error) {
 	const q = `
 	SELECT a.asset_id, a.asset_master_id, m.management_number, m.university_asset_number, m.name, a.serial, a.quantity, a.purchased_at, a.status_id,
 		a.owner, a.default_location, a.location, a.last_checked_at, a.last_checked_by, a.notes
@@ -349,7 +373,7 @@ func (s *Store) GetAssetByID(ctx context.Context, id uint64) (*AssetResponse, er
 	var r AssetResponse
 	var serial, loc, lcb, notes sql.NullString
 	var lct sql.NullTime
-	if err := s.db.QueryRowContext(ctx, q, id).Scan(
+	if err := db.QueryRowContext(ctx, q, id).Scan(
 		&r.AssetID, &r.AssetMasterID, &r.ManagementNumber, &r.UniversityAssetNumber, &r.Name, &serial, &r.Quantity, &r.PurchasedAt, &r.StatusID,
 		&r.Owner, &r.DefaultLocation, &loc, &lct, &lcb, &notes,
 	); err != nil {
@@ -378,7 +402,49 @@ func (s *Store) GetAssetByID(ctx context.Context, id uint64) (*AssetResponse, er
 	return &r, nil
 }
 
+// 棚卸時は読取後に更新された備品を上書きしない。状態の照合と更新は同じSQLで行う。
+func (s *Store) updateStocktakeStatus(ctx context.Context, id uint64, in UpdateAssetRequest) (*AssetResponse, error) {
+	const query = `UPDATE assets
+SET status_id = ?
+WHERE asset_id = ? AND status_id = ? AND quantity = ?
+  AND EXISTS (SELECT 1 FROM asset_statuses WHERE status_id = ? AND is_disabled = 0)`
+	var updated *AssetResponse
+	err := platformdb.RunInTx(ctx, s.db, nil, func(ctx context.Context, tx platformdb.DBTX) error {
+		res, err := tx.ExecContext(ctx, query, *in.StatusID, id, *in.ExpectedStatusID, *in.ExpectedQuantity, *in.StatusID)
+		if err != nil {
+			return err
+		}
+		n, err := res.RowsAffected()
+		if err != nil {
+			return err
+		}
+		updated, err = getAssetByID(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		if n != 1 {
+			return ErrConflict("備品の状態、数量または選択可能なステータスが変わりました。再読み取りしてください。")
+		}
+		// 全体管理では一部を貸し出しても状態は「利用可」のまま。
+		// 貸出と同じ備品行のロックを保持したまま未返却数を確認する。
+		if *in.ExpectedStatusID == inventory.StatusNormal {
+			outstanding, err := inventory.GetOutstandingQuantityByMasterID(ctx, tx, int64(updated.AssetMasterID))
+			if err != nil {
+				return err
+			}
+			if outstanding > 0 {
+				return ErrConflict("この管理番号に未返却の備品があります。返却後に再読み取りしてください。")
+			}
+		}
+		return nil
+	})
+	return updated, err
+}
+
 func (s *Store) UpdateAssetByID(ctx context.Context, id uint64, in UpdateAssetRequest) (*AssetResponse, error) {
+	if in.ExpectedStatusID != nil {
+		return s.updateStocktakeStatus(ctx, id, in)
+	}
 	sets := []string{}
 	args := []any{}
 	if in.Serial != nil {

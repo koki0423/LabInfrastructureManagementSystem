@@ -25,6 +25,7 @@ func RegisterRoutes(r gin.IRoutes, svc *Service) {
 	r.GET("/assets/masters/:management_number", h.GetAssetMaster)
 
 	// assets
+	r.GET("/asset-statuses", h.ListAssetStatuses)
 	r.POST("/assets", h.CreateAsset)
 	r.GET("/assets", h.ListAssets)
 	r.GET("/assets/:asset_id", h.GetAsset)
@@ -291,8 +292,24 @@ func (h *Handler) ListAssets(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"items": items, "total": total, "next_offset": nextOffset(total, p)})
 }
 
+// @Summary      List equipment statuses, including disabled values for display
+// @Tags         assets
+// @Produce      json
+// @Success      200 {array} AssetStatusResponse
+// @Failure      500 {object} ErrorResponse "Internal server error"
+// @Router       /asset-statuses [get]
+func (h *Handler) ListAssetStatuses(c *gin.Context) {
+	items, err := h.svc.ListAssetStatuses(c.Request.Context())
+	if err != nil {
+		c.JSON(toHTTPStatus(err), apiErrFrom(err))
+		return
+	}
+	c.JSON(http.StatusOK, items)
+}
+
 // @Summary      Update an asset instance
 // @Description  Update details of an existing asset instance.
+// @Description  For stocktaking send only status_id, expected_status_id and expected_quantity.
 // @Tags         assets
 // @Accept       json
 // @Produce      json
@@ -301,6 +318,7 @@ func (h *Handler) ListAssets(c *gin.Context) {
 // @Success      200 {object} AssetResponse
 // @Failure      400 {object} ErrorResponse "Invalid input or asset ID"
 // @Failure      404 {object} ErrorResponse "Asset not found"
+// @Failure      409 {object} ErrorResponse "Asset status or quantity changed"
 // @Failure      500 {object} ErrorResponse "Internal server error"
 // @Router       /assets/{asset_id} [put]
 func (h *Handler) UpdateAsset(c *gin.Context) {

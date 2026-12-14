@@ -12,6 +12,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"IRIS-backend/internal/asset_mgmt/inventory"
+
 	mysql "github.com/go-sql-driver/mysql"
 	ulid "github.com/oklog/ulid/v2"
 )
@@ -235,7 +237,33 @@ func (s *Service) ListAssets(ctx context.Context, q AssetSearchQuery, p Page) ([
 	return items, total, nil
 }
 
+func (s *Service) ListAssetStatuses(ctx context.Context) ([]AssetStatusResponse, error) {
+	return s.store.ListAssetStatuses(ctx)
+}
+
+func validateStocktake(in UpdateAssetRequest) error {
+	if in.StatusID == nil || in.ExpectedStatusID == nil || in.ExpectedQuantity == nil || *in.ExpectedQuantity == 0 {
+		return ErrInvalid("status_id, expected_status_id and positive expected_quantity are required")
+	}
+	if in.Serial != nil || in.Quantity != nil || in.PurchasedAt != nil || in.Owner != nil ||
+		in.DefaultLocation != nil || in.Location != nil || in.Notes != nil || in.LastCheckedAt != nil || in.LastCheckedBy != nil {
+		return ErrInvalid("stocktaking can only update status_id")
+	}
+	if !inventory.CanSetStatusManually(*in.ExpectedStatusID) || !inventory.CanSetStatusManually(*in.StatusID) {
+		return ErrInvalid("status cannot be changed manually")
+	}
+	if *in.ExpectedStatusID == *in.StatusID {
+		return ErrInvalid("status is unchanged")
+	}
+	return nil
+}
+
 func (s *Service) UpdateAsset(ctx context.Context, id uint64, in UpdateAssetRequest) (AssetResponse, error) {
+	if in.ExpectedStatusID != nil || in.ExpectedQuantity != nil {
+		if err := validateStocktake(in); err != nil {
+			return AssetResponse{}, err
+		}
+	}
 	in = normalizeUpdateAssetRequest(in)
 
 	if in.Quantity != nil && int(*in.Quantity) < 0 {

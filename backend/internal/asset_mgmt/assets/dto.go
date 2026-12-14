@@ -37,16 +37,24 @@ type CreateAssetRequest struct {
 }
 
 type UpdateAssetRequest struct {
-	Serial          *string    `json:"serial,omitempty"`
-	Quantity        *uint      `json:"quantity,omitempty"` // >=0
-	PurchasedAt     *time.Time `json:"purchased_at,omitempty"`
-	StatusID        *uint      `json:"status_id,omitempty"`
-	Owner           *string    `json:"owner,omitempty"`
-	DefaultLocation *string    `json:"default_location,omitempty"`
-	Location        *string    `json:"location,omitempty"`
-	LastCheckedAt   *time.Time `json:"last_checked_at,omitempty"`
-	LastCheckedBy   *string    `json:"last_checked_by,omitempty"`
-	Notes           *string    `json:"notes,omitempty"`
+	ExpectedStatusID *uint      `json:"expected_status_id,omitempty"`
+	ExpectedQuantity *uint      `json:"expected_quantity,omitempty"`
+	Serial           *string    `json:"serial,omitempty"`
+	Quantity         *uint      `json:"quantity,omitempty"` // >=0
+	PurchasedAt      *time.Time `json:"purchased_at,omitempty"`
+	StatusID         *uint      `json:"status_id,omitempty"`
+	Owner            *string    `json:"owner,omitempty"`
+	DefaultLocation  *string    `json:"default_location,omitempty"`
+	Location         *string    `json:"location,omitempty"`
+	LastCheckedAt    *time.Time `json:"last_checked_at,omitempty"`
+	LastCheckedBy    *string    `json:"last_checked_by,omitempty"`
+	Notes            *string    `json:"notes,omitempty"`
+}
+
+type AssetStatusResponse struct {
+	StatusID   uint   `json:"status_id"`
+	StatusName string `json:"status_name"`
+	IsDisabled bool   `json:"is_disabled"`
 }
 
 type CreateAssetSetRequest struct {

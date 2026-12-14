@@ -9,10 +9,22 @@ import (
 
 const (
 	StatusNormal           = 1
+	StatusBroken           = 2
+	StatusRepairing        = 3
 	StatusLent             = 4
 	StatusZeroStock        = 5
+	StatusLost             = 6
 	ManagementCategoryLend = 1
 )
+
+// 貸出中と廃棄済みは貸出・返却・廃棄処理だけで管理する。
+func CanSetStatusManually(id uint) bool {
+	switch id {
+	case StatusNormal, StatusBroken, StatusRepairing, StatusLost:
+		return true
+	}
+	return false
+}
 
 type LockedAssetRow struct {
 	AssetID  uint64
