@@ -624,9 +624,9 @@ func (s *Store) UpdateAssetLocationTx(ctx context.Context, tx *sql.Tx, assetMast
 	const query = `
 	UPDATE assets
 	SET location = ?
-	WHERE asset_master_id = ?`
+	WHERE asset_master_id = ? AND status_id IN (?, ?)`
 
-	if _, err := tx.ExecContext(ctx, query, location, assetMasterID); err != nil {
+	if _, err := tx.ExecContext(ctx, query, location, assetMasterID, inventory.StatusNormal, inventory.StatusLent); err != nil {
 		return err
 	}
 	return nil
@@ -636,9 +636,9 @@ func (s *Store) ResetAssetLocationToDefaultTx(ctx context.Context, tx *sql.Tx, a
 	const query = `
 	UPDATE assets
 	SET location = default_location
-	WHERE asset_master_id = ?`
+	WHERE asset_master_id = ? AND status_id IN (?, ?)`
 
-	if _, err := tx.ExecContext(ctx, query, assetMasterID); err != nil {
+	if _, err := tx.ExecContext(ctx, query, assetMasterID, inventory.StatusNormal, inventory.StatusLent); err != nil {
 		return err
 	}
 	return nil
