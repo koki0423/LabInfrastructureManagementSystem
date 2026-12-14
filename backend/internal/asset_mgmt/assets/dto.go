@@ -5,11 +5,12 @@ import "time"
 // ===== Requests =====
 
 type CreateAssetMasterRequest struct {
-	Name                 string  `json:"name" binding:"required"`
-	ManagementCategoryID uint    `json:"management_category_id" binding:"required"`
-	GenreID              uint    `json:"genre_id" binding:"required"`
-	Manufacturer         string  `json:"manufacturer" binding:"required"`
-	Model                *string `json:"model,omitempty"`
+	Name                  string  `json:"name" binding:"required"`
+	ManagementCategoryID  uint    `json:"management_category_id" binding:"required"`
+	GenreID               uint    `json:"genre_id" binding:"required"`
+	Manufacturer          string  `json:"manufacturer" binding:"required"`
+	Model                 *string `json:"model,omitempty"`
+	UniversityAssetNumber *string `json:"university_asset_number,omitempty"`
 }
 
 // AdminAssetMasterEditRequest は、管理者画面から備品マスタと個体の識別情報を
@@ -36,16 +37,24 @@ type CreateAssetRequest struct {
 }
 
 type UpdateAssetRequest struct {
-	Serial          *string    `json:"serial,omitempty"`
-	Quantity        *uint      `json:"quantity,omitempty"` // >=0
-	PurchasedAt     *time.Time `json:"purchased_at,omitempty"`
-	StatusID        *uint      `json:"status_id,omitempty"`
-	Owner           *string    `json:"owner,omitempty"`
-	DefaultLocation *string    `json:"default_location,omitempty"`
-	Location        *string    `json:"location,omitempty"`
-	LastCheckedAt   *time.Time `json:"last_checked_at,omitempty"`
-	LastCheckedBy   *string    `json:"last_checked_by,omitempty"`
-	Notes           *string    `json:"notes,omitempty"`
+	ExpectedStatusID *uint      `json:"expected_status_id,omitempty"`
+	ExpectedQuantity *uint      `json:"expected_quantity,omitempty"`
+	Serial           *string    `json:"serial,omitempty"`
+	Quantity         *uint      `json:"quantity,omitempty"` // >=0
+	PurchasedAt      *time.Time `json:"purchased_at,omitempty"`
+	StatusID         *uint      `json:"status_id,omitempty"`
+	Owner            *string    `json:"owner,omitempty"`
+	DefaultLocation  *string    `json:"default_location,omitempty"`
+	Location         *string    `json:"location,omitempty"`
+	LastCheckedAt    *time.Time `json:"last_checked_at,omitempty"`
+	LastCheckedBy    *string    `json:"last_checked_by,omitempty"`
+	Notes            *string    `json:"notes,omitempty"`
+}
+
+type AssetStatusResponse struct {
+	StatusID   uint   `json:"status_id"`
+	StatusName string `json:"status_name"`
+	IsDisabled bool   `json:"is_disabled"`
 }
 
 type CreateAssetSetRequest struct {

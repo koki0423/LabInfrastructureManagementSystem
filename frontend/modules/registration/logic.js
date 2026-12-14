@@ -1236,6 +1236,7 @@ function buildPayloadsFromState() {
             genre_id: genre.id,
             manufacturer: d.maker,
             model: d.model || null,
+            university_asset_number: cleanCell(d.universityAssetNumber) || undefined,
         },
         asset: {
             serial: regState.type === 'individual' ? (d.serial || null) : null,
@@ -1246,7 +1247,6 @@ function buildPayloadsFromState() {
             default_location: d.location || null,
             notes: d.remarks || null,
         },
-        genre,
     };
 }
 
@@ -1269,22 +1269,12 @@ function getLabelSettingsFromState() {
 // 登録実行処理 (個別登録API呼び出し)
 // -------------------------------------
 async function executeRegistration(payloads) {
-    // 1) マスタ登録
-    const masterRes = await API.assets.createMaster(payloads.master);
-    const masterData = masterRes?.data || masterRes;
-    const assetMasterId = masterData?.asset_master_id;
-
-    if (!assetMasterId) throw new Error('備品マスタの登録に失敗しました');
-
-    // 2) 個別資産登録
-    const assetPayloadWithMasterId = { ...payloads.asset, asset_master_id: assetMasterId };
-    const assetRes = await API.assets.createAsset(assetPayloadWithMasterId);
-    const assetData = assetRes?.data || assetRes;
-    const mgmtNumber = assetData?.management_number;
+    const registered = await API.assets.createPair(payloads);
+    const mgmtNumber = registered?.master?.management_number;
 
     if (!mgmtNumber) throw new Error('備品の登録に失敗しました');
 
-    // 3) ラベル印刷
+    // ラベル印刷
     let printFailed = false;
     let printError = null;
     try {
@@ -2814,6 +2804,7 @@ function renderConfirm() {
     }
 
     const detailRows = [
+        ['大学資産管理番号', getConfirmDisplayValue(d.universityAssetNumber)],
         ['保管場所', getConfirmDisplayValue(d.location)],
         ['購入日', getConfirmDisplayValue(d.purchaseDate)],
         ['登録者', getConfirmDisplayValue(d.registrant)],

@@ -9,10 +9,22 @@ import (
 
 const (
 	StatusNormal           = 1
+	StatusBroken           = 2
+	StatusRepairing        = 3
 	StatusLent             = 4
 	StatusZeroStock        = 5
+	StatusLost             = 6
 	ManagementCategoryLend = 1
 )
+
+// 貸出中と廃棄済みは貸出・返却・廃棄処理だけで管理する。
+func CanSetStatusManually(id uint) bool {
+	switch id {
+	case StatusNormal, StatusBroken, StatusRepairing, StatusLost:
+		return true
+	}
+	return false
+}
 
 type LockedAssetRow struct {
 	AssetID  uint64
@@ -116,8 +128,11 @@ WHERE l.asset_master_id = ?`
 }
 
 func GetAvailableQuantityByMasterID(ctx context.Context, q platformdb.DBTX, assetMasterID int64) (int, error) {
-	totalQty, err := GetTotalQuantityByMasterID(ctx, q, assetMasterID)
-	if err != nil {
+	// 貸出中の数量は下の未返却数で差し引く。故障・修理中・紛失は貸出対象外。
+	const query = `SELECT COALESCE(SUM(quantity), 0) FROM assets
+WHERE asset_master_id = ? AND status_id IN (?, ?)`
+	var totalQty int
+	if err := q.QueryRowContext(ctx, query, assetMasterID, StatusNormal, StatusLent).Scan(&totalQty); err != nil {
 		return 0, err
 	}
 
@@ -126,7 +141,7 @@ func GetAvailableQuantityByMasterID(ctx context.Context, q platformdb.DBTX, asse
 		return 0, err
 	}
 
-	return totalQty - outstandingQty, nil
+	return max(0, totalQty-outstandingQty), nil
 }
 
 func ComputeDisposalPlan(rows []LockedAssetRow, requestQty int) ([]QuantityAdjustment, error) {
@@ -212,10 +227,11 @@ func ReconcileAssetStatus(ctx context.Context, q platformdb.DBTX, assetMasterID 
 	}
 
 	statusID := DetermineStatus(totalQty, outstandingQty, managementCategoryID)
+	// 同じ管理番号でも状態は備品行ごとに保持する。在庫がなくなった行は廃棄済み。
 	const query = `
 UPDATE assets
-SET status_id = ?
-WHERE asset_master_id = ?`
-	_, err = q.ExecContext(ctx, query, statusID, assetMasterID)
+SET status_id = CASE WHEN quantity = 0 THEN ? ELSE ? END
+WHERE asset_master_id = ? AND (quantity = 0 OR status_id IN (?, ?))`
+	_, err = q.ExecContext(ctx, query, StatusZeroStock, statusID, assetMasterID, StatusNormal, StatusLent)
 	return err
 }

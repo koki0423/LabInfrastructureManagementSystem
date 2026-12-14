@@ -221,6 +221,7 @@
 
 - `location`
 - `purchaseDate`
+- `universityAssetNumber` 大学資産管理番号（赤ラベル、任意）
 - `registrant`
 - `remarks`
 - `labelCodeType`
@@ -244,9 +245,8 @@
 
 #### API連携
 
-1. `POST /api/v2/assets/masters`
-2. `POST /api/v2/assets`
-3. TEPRAによるラベル印刷
+1. `POST /api/v2/assets/pair` で備品マスタと備品を同時に登録
+2. TEPRAによるラベル印刷
 
 #### ペイロード対応
 
@@ -257,10 +257,10 @@
 - `genre_id` <- ジャンル
 - `manufacturer` <- `maker`
 - `model` <- `model`
+- `university_asset_number` <- `universityAssetNumber`
 
 備品:
 
-- `asset_master_id` <- マスタ登録結果
 - `serial` <- 個別管理時のみ設定
 - `quantity` <- 個別管理は `1`、一括管理は入力値
 - `purchased_at` <- `purchaseDate`

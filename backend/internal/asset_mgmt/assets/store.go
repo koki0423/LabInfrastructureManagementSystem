@@ -9,6 +9,9 @@ import (
 	"strings"
 	"time"
 
+	"IRIS-backend/internal/asset_mgmt/inventory"
+	platformdb "IRIS-backend/internal/platform/db"
+
 	"github.com/go-sql-driver/mysql"
 )
 
@@ -18,42 +21,6 @@ func NewStore(db *sql.DB) *Store { return &Store{db: db} }
 
 // ===== master =====
 
-// 1) 仮INSERT（created_at は DB時刻）
-func (s *Store) InsertMasterTmp(ctx context.Context, in CreateAssetMasterRequest, tmpMng string) (uint64, error) {
-	const q = `
-	INSERT INTO assets_master
-	(management_number, name, management_category_id, genre_id, manufacturer, model, created_at)
-	VALUES (?, ?, ?, ?, ?, ?, UTC_TIMESTAMP())`
-	res, err := s.db.ExecContext(ctx, q, tmpMng, in.Name, in.ManagementCategoryID, in.GenreID, in.Manufacturer, in.Model)
-	if err != nil {
-		return 0, err
-	}
-	id, err := res.LastInsertId()
-	if err != nil {
-		return 0, err
-	}
-	return uint64(id), nil
-}
-
-// 2) 確定番号に置換（DBの created_at / genres.genre_code 利用）
-func (s *Store) UpdateMngToFinal(ctx context.Context, id uint64, tmpMng string, pad int) error {
-	q := fmt.Sprintf(`
-	UPDATE assets_master m
-	JOIN asset_genres g ON g.genre_id = m.genre_id
-	SET m.management_number = CONCAT(g.genre_code, '-', DATE_FORMAT(m.created_at, '%%Y%%m%%d'), '-', LPAD(m.asset_master_id, %d, '0'))
-	WHERE m.asset_master_id = ? AND m.management_number = ?`, pad)
-
-	res, err := s.db.ExecContext(ctx, q, id, tmpMng)
-	if err != nil {
-		return err
-	}
-	if aff, _ := res.RowsAffected(); aff != 1 {
-		return ErrConflict("no row updated")
-	}
-	return nil
-}
-
-// 3) 取得
 func (s *Store) GetMasterByID(ctx context.Context, id uint64) (*AssetMasterResponse, error) {
 	const q = `
 	SELECT asset_master_id, management_number, university_asset_number, name, management_category_id, genre_id, manufacturer, model, created_at
@@ -375,7 +342,28 @@ func (s *Store) CreateAssetTx(
 	return assetID, managementNumber, nil
 }
 
+func (s *Store) ListAssetStatuses(ctx context.Context) ([]AssetStatusResponse, error) {
+	rows, err := s.db.QueryContext(ctx, "SELECT status_id, status_name, is_disabled FROM asset_statuses ORDER BY status_id")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := make([]AssetStatusResponse, 0, 6)
+	for rows.Next() {
+		var item AssetStatusResponse
+		if err := rows.Scan(&item.StatusID, &item.StatusName, &item.IsDisabled); err != nil {
+			return nil, err
+		}
+		items = append(items, item)
+	}
+	return items, rows.Err()
+}
+
 func (s *Store) GetAssetByID(ctx context.Context, id uint64) (*AssetResponse, error) {
+	return getAssetByID(ctx, s.db, id)
+}
+
+func getAssetByID(ctx context.Context, db platformdb.DBTX, id uint64) (*AssetResponse, error) {
 	const q = `
 	SELECT a.asset_id, a.asset_master_id, m.management_number, m.university_asset_number, m.name, a.serial, a.quantity, a.purchased_at, a.status_id,
 		a.owner, a.default_location, a.location, a.last_checked_at, a.last_checked_by, a.notes
@@ -385,7 +373,7 @@ func (s *Store) GetAssetByID(ctx context.Context, id uint64) (*AssetResponse, er
 	var r AssetResponse
 	var serial, loc, lcb, notes sql.NullString
 	var lct sql.NullTime
-	if err := s.db.QueryRowContext(ctx, q, id).Scan(
+	if err := db.QueryRowContext(ctx, q, id).Scan(
 		&r.AssetID, &r.AssetMasterID, &r.ManagementNumber, &r.UniversityAssetNumber, &r.Name, &serial, &r.Quantity, &r.PurchasedAt, &r.StatusID,
 		&r.Owner, &r.DefaultLocation, &loc, &lct, &lcb, &notes,
 	); err != nil {
@@ -414,7 +402,49 @@ func (s *Store) GetAssetByID(ctx context.Context, id uint64) (*AssetResponse, er
 	return &r, nil
 }
 
+// 棚卸時は読取後に更新された備品を上書きしない。状態の照合と更新は同じSQLで行う。
+func (s *Store) updateStocktakeStatus(ctx context.Context, id uint64, in UpdateAssetRequest) (*AssetResponse, error) {
+	const query = `UPDATE assets
+SET status_id = ?
+WHERE asset_id = ? AND status_id = ? AND quantity = ?
+  AND EXISTS (SELECT 1 FROM asset_statuses WHERE status_id = ? AND is_disabled = 0)`
+	var updated *AssetResponse
+	err := platformdb.RunInTx(ctx, s.db, nil, func(ctx context.Context, tx platformdb.DBTX) error {
+		res, err := tx.ExecContext(ctx, query, *in.StatusID, id, *in.ExpectedStatusID, *in.ExpectedQuantity, *in.StatusID)
+		if err != nil {
+			return err
+		}
+		n, err := res.RowsAffected()
+		if err != nil {
+			return err
+		}
+		updated, err = getAssetByID(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		if n != 1 {
+			return ErrConflict("備品の状態、数量または選択可能なステータスが変わりました。再読み取りしてください。")
+		}
+		// 全体管理では一部を貸し出しても状態は「利用可」のまま。
+		// 貸出と同じ備品行のロックを保持したまま未返却数を確認する。
+		if *in.ExpectedStatusID == inventory.StatusNormal {
+			outstanding, err := inventory.GetOutstandingQuantityByMasterID(ctx, tx, int64(updated.AssetMasterID))
+			if err != nil {
+				return err
+			}
+			if outstanding > 0 {
+				return ErrConflict("この管理番号に未返却の備品があります。返却後に再読み取りしてください。")
+			}
+		}
+		return nil
+	})
+	return updated, err
+}
+
 func (s *Store) UpdateAssetByID(ctx context.Context, id uint64, in UpdateAssetRequest) (*AssetResponse, error) {
+	if in.ExpectedStatusID != nil {
+		return s.updateStocktakeStatus(ctx, id, in)
+	}
 	sets := []string{}
 	args := []any{}
 	if in.Serial != nil {
@@ -688,9 +718,9 @@ func (s *Store) GetAssetSetByMng(ctx context.Context, mng string) (*AssetSetResp
 func (s *Store) InsertMasterTmpTx(ctx context.Context, tx *sql.Tx, in CreateAssetMasterRequest, tmpMng string) (uint64, error) {
 	const q = `
 	INSERT INTO assets_master
-	(management_number, name, management_category_id, genre_id, manufacturer, model, created_at)
-	VALUES (?, ?, ?, ?, ?, ?, UTC_TIMESTAMP())`
-	res, err := tx.ExecContext(ctx, q, tmpMng, in.Name, in.ManagementCategoryID, in.GenreID, in.Manufacturer, in.Model)
+	(management_number, name, management_category_id, genre_id, manufacturer, model, university_asset_number, created_at)
+	VALUES (?, ?, ?, ?, ?, ?, NULLIF(?, ''), UTC_TIMESTAMP())`
+	res, err := tx.ExecContext(ctx, q, tmpMng, in.Name, in.ManagementCategoryID, in.GenreID, in.Manufacturer, in.Model, in.UniversityAssetNumber)
 	if err != nil {
 		return 0, err
 	}
