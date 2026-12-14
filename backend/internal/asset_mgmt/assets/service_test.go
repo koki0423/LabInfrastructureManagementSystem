@@ -1,9 +1,32 @@
 package assets
 
 import (
+	"strings"
 	"testing"
 	"time"
 )
+
+func TestNormalizeUniversityAssetNumber(t *testing.T) {
+	number := " 000Ab-5 "
+	if got, err := normalizeUniversityAssetNumber(&number); err != nil || got == nil || *got != "000Ab-5" {
+		t.Fatalf("expected the trimmed number with leading zeroes, got %v, %v", got, err)
+	}
+	if got, err := normalizeUniversityAssetNumber(nil); err != nil || got != nil {
+		t.Fatalf("expected omitted number to stay nil, got %v, %v", got, err)
+	}
+	blank := "  "
+	if got, err := normalizeUniversityAssetNumber(&blank); err != nil || got == nil || *got != "" {
+		t.Fatalf("expected an explicit blank to stay distinct from omission, got %v, %v", got, err)
+	}
+	maxLength := strings.Repeat("資", 64)
+	if _, err := normalizeUniversityAssetNumber(&maxLength); err != nil {
+		t.Fatalf("expected a 64-character number to be valid: %v", err)
+	}
+	tooLong := maxLength + "産"
+	if _, err := normalizeUniversityAssetNumber(&tooLong); err == nil {
+		t.Fatal("expected a 65-character number to be rejected")
+	}
+}
 
 func TestParseAssetSetFromCSVRowNormalizesUTC(t *testing.T) {
 	col := map[string]int{

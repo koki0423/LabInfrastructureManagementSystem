@@ -61,6 +61,7 @@ export const API = {
 
         // 備品新規登録
         createAsset: (payload) => client.post('/api/v2/assets', payload),
+        createPair: (payload) => client.post('/api/v2/assets/pair', payload),
 
         // 一括登録
         batchRegister: (mode, formData) => client.post(`/api/v2/assets/import?mode=${mode}`, formData, {

@@ -5,11 +5,12 @@ import "time"
 // ===== Requests =====
 
 type CreateAssetMasterRequest struct {
-	Name                 string  `json:"name" binding:"required"`
-	ManagementCategoryID uint    `json:"management_category_id" binding:"required"`
-	GenreID              uint    `json:"genre_id" binding:"required"`
-	Manufacturer         string  `json:"manufacturer" binding:"required"`
-	Model                *string `json:"model,omitempty"`
+	Name                  string  `json:"name" binding:"required"`
+	ManagementCategoryID  uint    `json:"management_category_id" binding:"required"`
+	GenreID               uint    `json:"genre_id" binding:"required"`
+	Manufacturer          string  `json:"manufacturer" binding:"required"`
+	Model                 *string `json:"model,omitempty"`
+	UniversityAssetNumber *string `json:"university_asset_number,omitempty"`
 }
 
 // AdminAssetMasterEditRequest は、管理者画面から備品マスタと個体の識別情報を

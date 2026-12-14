@@ -44,34 +44,23 @@ func (s *Service) CreateAssetMaster(ctx context.Context, in CreateAssetMasterReq
 		return AssetMasterResponse{}, ErrInvalid("name, manufacturer, management_category_id, genre_id are required")
 	}
 
-	// 仮管理番号（UNIQUEを満たす）
-	tmpMng := "TMP-" + ulid.Make().String()
-
-	// 1) 仮INSERT → PK取得
-	id, err := s.store.InsertMasterTmp(ctx, in, tmpMng)
+	number, err := normalizeUniversityAssetNumber(in.UniversityAssetNumber)
 	if err != nil {
-		var me *mysql.MySQLError
-		if errors.As(err, &me) {
-			switch me.Number {
-			case 1062: // duplicate key
-				return AssetMasterResponse{}, ErrConflict("management_number already exists")
-			case 1452: // foreign key constraint fails
-				return AssetMasterResponse{}, ErrInvalid("invalid management_category_id or genre_id")
-			}
-		}
 		return AssetMasterResponse{}, err
 	}
+	in.UniversityAssetNumber = number
 
-	// 2) 確定管理番号に置換（DBの created_at と genres.genre_code を使用）
-	if err := s.store.UpdateMngToFinal(ctx, id, tmpMng, 5 /*パディング桁*/); err != nil {
-		// if errors.Is(err, ErrConflict) {
-		// 	return AssetMasterResponse{}, ErrConflict("conflict while finalizing management_number")
-		// }
-		var ae *APIError
-		if errors.As(err, &ae) && ae.Code == CodeConflict {
-			return AssetMasterResponse{}, ErrConflict("conflict while finalizing management_number")
-		}
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
+	if err != nil {
+		return AssetMasterResponse{}, err
+	}
+	defer tx.Rollback()
 
+	id, err := s.createAssetMasterTx(ctx, tx, in)
+	if err != nil {
+		return AssetMasterResponse{}, err
+	}
+	if err := tx.Commit(); err != nil {
 		return AssetMasterResponse{}, err
 	}
 
@@ -81,6 +70,34 @@ func (s *Service) CreateAssetMaster(ctx context.Context, in CreateAssetMasterReq
 		return AssetMasterResponse{}, err
 	}
 	return *out, nil
+}
+
+func (s *Service) createAssetMasterTx(ctx context.Context, tx *sql.Tx, in CreateAssetMasterRequest) (uint64, error) {
+	tmpMng := "TMP-" + ulid.Make().String()
+	id, err := s.store.InsertMasterTmpTx(ctx, tx, in, tmpMng)
+	if err != nil {
+		var me *mysql.MySQLError
+		if errors.As(err, &me) {
+			switch me.Number {
+			case 1062:
+				if strings.Contains(me.Message, "ux_am_university_asset_number") {
+					return 0, ErrConflict("この大学資産管理番号は別の備品に登録されています。")
+				}
+				return 0, ErrConflict("management_number already exists")
+			case 1452:
+				return 0, ErrInvalid("invalid management_category_id or genre_id")
+			}
+		}
+		return 0, err
+	}
+	if err := s.store.UpdateMngToFinalTx(ctx, tx, id, tmpMng, 5); err != nil {
+		var ae *APIError
+		if errors.As(err, &ae) && ae.Code == CodeConflict {
+			return 0, ErrConflict("conflict while finalizing management_number")
+		}
+		return 0, err
+	}
+	return id, nil
 }
 
 func (s *Service) GetAssetMaster(ctx context.Context, managementNumber string) (AssetMasterResponse, error) {
@@ -124,14 +141,11 @@ func (s *Service) EditAssetMasterIdentification(ctx context.Context, assetID uin
 		return AssetSetResponse{}, ErrInvalid("genre_id is required")
 	}
 
-	if in.UniversityAssetNumber != nil {
-		number := strings.TrimSpace(*in.UniversityAssetNumber)
-		if utf8.RuneCountInString(number) > 64 {
-			return AssetSetResponse{}, ErrInvalid("大学資産管理番号は64文字以内で入力してください。")
-		}
-		in.UniversityAssetNumber = &number
+	number, err := normalizeUniversityAssetNumber(in.UniversityAssetNumber)
+	if err != nil {
+		return AssetSetResponse{}, err
 	}
-	out, err := s.store.UpdateAssetMasterIdentificationTx(ctx, assetID, name, serial, in.GenreID, in.UniversityAssetNumber)
+	out, err := s.store.UpdateAssetMasterIdentificationTx(ctx, assetID, name, serial, in.GenreID, number)
 	if err != nil {
 		if err == sql.ErrNoRows {
 			return AssetSetResponse{}, ErrNotFound("asset or genre not found")
@@ -139,6 +153,17 @@ func (s *Service) EditAssetMasterIdentification(ctx context.Context, assetID uin
 		return AssetSetResponse{}, err
 	}
 	return *out, nil
+}
+
+func normalizeUniversityAssetNumber(value *string) (*string, error) {
+	if value == nil {
+		return nil, nil
+	}
+	number := strings.TrimSpace(*value)
+	if utf8.RuneCountInString(number) > 64 {
+		return nil, ErrInvalid("大学資産管理番号は64文字以内で入力してください。")
+	}
+	return &number, nil
 }
 
 func replaceManagementNumberPrefix(managementNumber, genreCode string) (string, error) {
@@ -247,6 +272,12 @@ func (s *Service) CreateAssetSet(ctx context.Context, req CreateAssetSetRequest)
 		return AssetSetResponse{}, ErrInvalid("asset.purchased_at required")
 	}
 
+	number, err := normalizeUniversityAssetNumber(req.Master.UniversityAssetNumber)
+	if err != nil {
+		return AssetSetResponse{}, err
+	}
+	req.Master.UniversityAssetNumber = number
+
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	if err != nil {
 		return AssetSetResponse{}, err
@@ -258,32 +289,11 @@ func (s *Service) CreateAssetSet(ctx context.Context, req CreateAssetSetRequest)
 		}
 	}()
 
-	// 1) master 仮INSERT
-	tmpMng := "TMP-" + ulid.Make().String()
-	masterID, err := s.store.InsertMasterTmpTx(ctx, tx, req.Master, tmpMng)
+	masterID, err := s.createAssetMasterTx(ctx, tx, req.Master)
 	if err != nil {
-		var me *mysql.MySQLError
-		if errors.As(err, &me) {
-			if me.Number == 1452 {
-				return AssetSetResponse{}, ErrInvalid("invalid management_category_id or genre_id")
-			}
-			if me.Number == 1062 {
-				return AssetSetResponse{}, ErrConflict("management_number already exists")
-			}
-		}
 		return AssetSetResponse{}, err
 	}
 
-	// 2) master 確定番号に置換
-	if err := s.store.UpdateMngToFinalTx(ctx, tx, masterID, tmpMng, 5); err != nil {
-		var ae *APIError
-		if errors.As(err, &ae) && ae.Code == CodeConflict {
-			return AssetSetResponse{}, ErrConflict("conflict while finalizing management_number")
-		}
-		return AssetSetResponse{}, err
-	}
-
-	// 3) asset INSERT
 	assetID, err := s.store.InsertAssetTx(ctx, tx, req.Asset, masterID)
 	if err != nil {
 		var me *mysql.MySQLError
@@ -303,7 +313,7 @@ func (s *Service) CreateAssetSet(ctx context.Context, req CreateAssetSetRequest)
 	}
 	committed = true
 
-	// 4) 返却用に取り直し（コミット後、DBからフルDTO）
+	// 返却用に取り直し（コミット後、DBからフルDTO）
 	m, err := s.store.GetMasterByID(ctx, masterID)
 	if err != nil {
 		return AssetSetResponse{}, err
