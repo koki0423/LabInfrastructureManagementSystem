@@ -60,10 +60,6 @@ let isSubmittingReturn = false;
 let isSearchingLending = false;
 const lendAssetDetailsCache = new Map();
 const lendAssetDetailsRequestCache = new Map();
-const historyFilterUiState = {
-    lend: false,
-    return: false
-};
 const LEND_HISTORY_VIEW_STATE_KEY = 'lend-history-view';
 const RETURN_HISTORY_VIEW_STATE_KEY = 'return-history-view';
 const LEND_RETURN_FEEDBACK_IDS = [
@@ -264,14 +260,12 @@ function matchesDateRange(value, dateFrom, dateTo) {
     return true;
 }
 
+function hasDetailedHistoryQuery(query) {
+    return Boolean(query?.borrower || query?.dateFrom || query?.dateTo);
+}
+
 function hasActiveHistoryQuery(query) {
-    return Boolean(
-        query?.managementNumber
-        || query?.assetName
-        || query?.borrower
-        || query?.dateFrom
-        || query?.dateTo
-    );
+    return Boolean(query?.managementNumber || query?.assetName || hasDetailedHistoryQuery(query));
 }
 
 function clearHistorySourceCache(type) {
@@ -529,7 +523,6 @@ function getHistoryViewConfig(type) {
             perPageId: 'return-history-per-page',
             filterId: null,
             queryFormId: 'return-history-query-form',
-            queryToggleId: 'return-history-query-toggle-btn',
             queryIds: {
                 managementNumber: 'return-history-query-mgmt',
                 assetName: 'return-history-query-name',
@@ -557,7 +550,6 @@ function getHistoryViewConfig(type) {
         perPageId: 'lend-history-per-page',
         filterId: 'lend-history-filter',
         queryFormId: 'lend-history-query-form',
-        queryToggleId: 'lend-history-query-toggle-btn',
         queryIds: {
             managementNumber: 'lend-history-query-mgmt',
             assetName: 'lend-history-query-name',
@@ -588,7 +580,6 @@ function getHistoryDom(type) {
         perPage: document.getElementById(config.perPageId),
         filter: config.filterId ? document.getElementById(config.filterId) : null,
         queryForm: document.getElementById(config.queryFormId),
-        queryToggle: document.getElementById(config.queryToggleId),
         queryManagementNumber: document.getElementById(config.queryIds.managementNumber),
         queryAssetName: document.getElementById(config.queryIds.assetName),
         queryBorrower: document.getElementById(config.queryIds.borrower),
@@ -627,7 +618,6 @@ function setHistoryControlsLoading(type, isLoading) {
         selectors.push(`#${config.filterId}`);
     }
     selectors.push(
-        `#${config.queryToggleId}`,
         `#${config.queryIds.managementNumber}`,
         `#${config.queryIds.assetName}`,
         `#${config.queryIds.borrower}`,
@@ -668,27 +658,13 @@ function syncHistoryQueryInputs(type, historyState) {
     if (dom.queryDateTo) {
         dom.queryDateTo.value = historyState.query.dateTo || '';
     }
-}
 
-function syncHistoryFilterPanel(type, historyState) {
-    const dom = getHistoryDom(type);
-    if (!dom.queryForm || !dom.queryToggle) {
-        return;
+    const details = dom.queryForm?.querySelector('details');
+    if (details) {
+        const active = hasDetailedHistoryQuery(historyState.query);
+        details.open = active;
+        details.querySelector('.history-details-active').hidden = !active;
     }
-
-    const isExpanded = historyFilterUiState[type] === true;
-    dom.queryForm.hidden = !isExpanded;
-    dom.queryToggle.setAttribute('aria-expanded', isExpanded ? 'true' : 'false');
-    dom.queryToggle.textContent = `${isExpanded ? '絞り込み条件を閉じる' : '絞り込み条件を開く'}${hasActiveHistoryQuery(historyState.query) ? '（適用中）' : ''}`;
-}
-
-function setHistoryFilterExpanded(type, isExpanded) {
-    historyFilterUiState[type] = isExpanded;
-    syncHistoryFilterPanel(type, getHistoryState(type));
-}
-
-function toggleHistoryFilterPanel(type) {
-    setHistoryFilterExpanded(type, !historyFilterUiState[type]);
 }
 
 function readHistoryQueryFromInputs(type) {
@@ -1010,8 +986,6 @@ function renderLendHistory() {
 
     syncHistoryPerPageSelect('lend', lendState.history);
     syncHistoryFilterSelect('lend', lendState.history);
-    syncHistoryQueryInputs('lend', lendState.history);
-    syncHistoryFilterPanel('lend', lendState.history);
     updateHistorySummary('lend', lendState.history);
 
     if (!lendState.history.items || lendState.history.items.length === 0) {
@@ -1047,8 +1021,6 @@ function renderReturnHistory() {
     }
 
     syncHistoryPerPageSelect('return', returnState.history);
-    syncHistoryQueryInputs('return', returnState.history);
-    syncHistoryFilterPanel('return', returnState.history);
     updateHistorySummary('return', returnState.history);
 
     if (!returnState.history.items || returnState.history.items.length === 0) {
@@ -1557,6 +1529,7 @@ window.LendReturnController = {
 
         lendState.history.query = readHistoryQueryFromInputs('lend');
         lendState.history.currentPage = 1;
+        syncHistoryQueryInputs('lend', lendState.history);
         persistLendHistoryState();
         await this.loadLendHistory(1);
     },
@@ -1573,14 +1546,6 @@ window.LendReturnController = {
         await this.loadLendHistory(1);
     },
 
-    toggleLendHistoryFilters() {
-        if (lendState.history.loading) {
-            return;
-        }
-
-        toggleHistoryFilterPanel('lend');
-    },
-
     async applyReturnHistoryFilters() {
         if (returnState.history.loading) {
             return;
@@ -1588,6 +1553,7 @@ window.LendReturnController = {
 
         returnState.history.query = readHistoryQueryFromInputs('return');
         returnState.history.currentPage = 1;
+        syncHistoryQueryInputs('return', returnState.history);
         persistReturnHistoryState();
         await this.loadReturnHistory(1);
     },
@@ -1602,14 +1568,6 @@ window.LendReturnController = {
         syncHistoryQueryInputs('return', returnState.history);
         persistReturnHistoryState();
         await this.loadReturnHistory(1);
-    },
-
-    toggleReturnHistoryFilters() {
-        if (returnState.history.loading) {
-            return;
-        }
-
-        toggleHistoryFilterPanel('return');
     },
 
     async loadLendHistory(page = 1) {
@@ -1838,16 +1796,12 @@ export function initLendReturn(view) {
 
     if (view === 'lend-history') {
         restoreLendHistoryState();
-        historyFilterUiState.lend = false;
         syncHistoryQueryInputs('lend', lendState.history);
-        syncHistoryFilterPanel('lend', lendState.history);
         closeHistoryDetailModal('lend');
         window.LendReturnController.loadLendHistory(lendState.history.currentPage);
     } else if (view === 'return-history') {
         restoreReturnHistoryState();
-        historyFilterUiState.return = false;
         syncHistoryQueryInputs('return', returnState.history);
-        syncHistoryFilterPanel('return', returnState.history);
         closeHistoryDetailModal('return');
         window.LendReturnController.loadReturnHistory(returnState.history.currentPage);
     }
