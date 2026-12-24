@@ -1,77 +1,129 @@
-# LIMS 運用・パッケージ検証
+# LIMS 運用手順
 
-## 実行構成
+[新規導入](#新規導入) ・ [手動バックアップ](#手動バックアップ) ・ [更新](#更新) ・ [管理者の復旧](#管理者の復旧) ・ [実行構成](#実行構成) ・ [パッケージの削除](#パッケージの削除)
 
-`limsctl` は `/etc/lims/lims.env` を読み込み、`/usr/share/lims/docker-compose.yml` を通じて次のコンテナを管理します。
+パッケージのビルド条件、版番号の付け方、Ubuntu での導入・更新検証は [Debian パッケージ](packaging.md) を参照してください。
 
-- `db`: MySQL 8.0。データはホストの `/var/lib/lims/mysql` に保持する。
-- `backend`: パッケージ内の静的Goバイナリを実行するコンテナ。
-- `frontend`: nginxで静的フロントエンドを配信し、`/api/` と `/swagger/` をbackendへ中継するコンテナ。
+## 新規導入
 
-標準ではフロントエンドを `LIMS_HTTP_PORT`（既定値 `80`）、バックエンドAPIを `LIMS_BACKEND_PORT`（既定値 `8443`）でホストに公開します。棚卸用ハンドヘルド端末などがAPIを直接利用する場合は、サーバーのファイアウォールで `8443/TCP` の接続元を必要なネットワークに限定してください。
+### 1. DB を初期化する
 
-初期SQLは `lims-init.sql` を使用します。DB名は既存設定との互換性のため `lims_v2` を維持しています。SQLはMySQLのデータディレクトリが空の場合にのみ公式イメージにより実行されます。初期SQLはDBユーザーや固定の初期管理者を投入せず、初期管理者は `limsctl init` が安全な乱数パスワードとbcryptハッシュを使って作成します。
+パッケージの導入後、次のうち **いずれか 1 つ** を実行します。
 
-初回の `limsctl init` は、MySQL root用とバックエンド専用DBユーザー用の認証情報を設定します。対話実行では「自動生成（推奨）」または「手入力」を選択できます。設定方法を明示する場合は、`sudo limsctl init --db-credentials auto` または `sudo limsctl init --db-credentials manual` を指定します。手入力には対話可能な端末が必要です。手入力するDBパスワードは16〜128文字の英数字、ピリオド、アンダースコア、ハイフンを使用できます。アプリ用DBユーザー名は英字で始まる32文字以下の英数字またはアンダースコアを指定します。
-
-`limsctl init` はスキーマ作成後、アプリ用DBユーザーに `lims_v2` の読み書き権限だけを付与します。MySQL rootは初期化・保守処理にのみ使用し、backendコンテナはアプリ用DBユーザーで接続します。設定済みの `/etc/lims/lims.env` がある場合、`init` は認証情報を再生成・上書きしません。初期化途中で失敗しても、同じ設定ファイルで `init` を再実行すれば、DBユーザー作成と権限付与を再試行できます。
-
-`limsctl init` の最後に表示される初期管理者（`sys-super-admin`）の一時パスワードは、DB・設定ファイル・ログには保存されず、再表示できません。紛失時は、root権限で `sudo limsctl inituser <ユーザー名>` を実行します。確認入力後、指定アカウントを作成または有効化し、既存のグループ・ロールを維持したまま `super_admin` を追加して、新しい一時パスワードを一度だけ表示します。
-
-`/etc/lims/lims.env` は引継ぎ要件により平文のパスワードを含みます。所有者を`root:lims`、権限を`0640`にし、不要な閲覧権限を与えないでください。DB認証情報は画面やログに出力しません。
-
-## ローカルビルド
-
-Docker Engineが利用できる環境で、リポジトリ直下から実行します。
+**標準設定（推奨）**　DB 認証情報を自動生成します。
 
 ```bash
-bash scripts/build-deb.sh
-```
-
-このスクリプトはGo 1.25とDebianパッケージツールを含むLinuxコンテナを作成し、コンテナ内で以下を行います。
-
-1. Swaggerドキュメントを生成する。
-2. Linux/amd64用の静的backendバイナリをビルドする。
-3. backendのテストを実行する。
-4. `lims-system_1.0.0_amd64.deb` を `dist/` に出力する。
-
-`vX.Y.Z-alpha.N` タグをcheckoutした状態では、`build-deb.sh` がタグから `X.Y.Z~alpha.N` を自動設定し、`lims-system_X.Y.Z~alpha.N_amd64.deb` を出力します。`DEB_VERSION` を指定した場合はその値を優先します。タグ外で `DEB_VERSION` を指定しない場合は、`packaging/debian/changelog` の既定版番号を使用します。
-
-## Ubuntu 24.04での検証
-
-Ubuntu 24.04のクリーンな仮想マシンで、生成物をコピーして実施します。
-
-```bash
-sudo apt install ./lims-system_1.0.0_amd64.deb
 sudo limsctl init --db-credentials auto
-sudo limsctl status
 ```
 
-ブラウザから `http://<server-address>/` にアクセスします。
+<details>
+<summary>認証情報を手入力する</summary>
 
-更新とデータ保持は、同じホストで次のように確認します。
+**認証情報を手入力する場合**（対話可能な端末が必要）
 
 ```bash
-sudo apt install ./lims-system_1.0.0_amd64.deb
-sudo limsctl restart
-sudo apt remove lims-system
-sudo test -d /var/lib/lims/mysql
+sudo limsctl init --db-credentials manual
 ```
 
-`remove` と `purge` はMySQLデータディレクトリを削除しません。データを完全に消去する必要がある場合は、バックアップを確認した上で管理者が明示的に `/var/lib/lims/mysql` を削除します。
+対話端末で `sudo limsctl init` を実行すると、自動生成と手入力を選べます。
+
+| 項目 | 使用できる文字 | 長さ・制限 |
+| --- | --- | --- |
+| アプリ用 DB ユーザー名 | 先頭は英字。英数字と `_` | 最大 32 文字 |
+| DB パスワード | 英数字と `.` `_` `-` | 16〜128 文字 |
+
+</details>
+
+### 2. 初期管理者の一時パスワードを控える
+
+> **表示は初期化の最後の 1 回だけです。**  
+> `sys-super-admin` の一時パスワードは DB・設定ファイル・ログに保存されません。紛失した場合は [管理者の復旧](#管理者の復旧) で再発行します。
+
+### 3. 設定ファイルの権限を確認する
+
+`/etc/lims/lims.env` は引き継ぎのため **平文の DB パスワード** を含みます。所有者を `root:lims`、権限を `0640` に設定し、閲覧者を必要な範囲に限定してください。DB 認証情報は画面やログに出力されません。
+
+**初期化が途中で失敗した場合**　同じ設定ファイルと DB 名で `sudo limsctl init` を再実行します。既存の認証情報を維持したまま、DB ユーザーの作成と権限付与を再試行できます。
+
+<details>
+<summary>初期化の仕組みと DB ユーザーの権限</summary>
+
+1. 初回の `limsctl init` で MySQL root とアプリ用 DB ユーザーの認証情報を設定します。設定済みの認証情報は再生成・上書きしません。
+2. データディレクトリが空の場合、MySQL 公式イメージが パッケージ用の `lims_v2` を作成し、[初期化 SQL](../deploy/DB/init/lims-init.sql) を適用します。SQL には DB ユーザーや固定の初期管理者を含めません。
+3. スキーマ作成後、`limsctl init` がアプリ用 DB ユーザーに対象 DB の読み書き権限だけを付与します。新規環境の `backend` はこのユーザーで接続し、MySQL root は初期化・保守にのみ使用します。
+4. `limsctl init` が安全な乱数で一時パスワードを生成し、bcrypt ハッシュを使って初期管理者を作成します。
+
+</details>
 
 ## 手動バックアップ
 
-任意の時点でDBを保存するには、root権限で既存の保存先ディレクトリを指定します。出力ファイル名は `lims_v2_YYYYmmddTHHMMSSZ.sql.gz` です。
+業務データを含むため、アクセスを制限した **既存のディレクトリ** を保存先に指定します。
 
 ```bash
 sudo limsctl backup /mnt/google-drive/lims-backups
 ```
 
-バックアップ中はMySQLコンテナだけを起動し、`mysqldump --single-transaction` によりInnoDBの一貫したスナップショットを取得します。バックアップファイルには業務データが含まれるため、保存先のアクセス権を適切に管理してください。出力ファイルは `0600` で作成され、生成後にgzip形式として検証されます。
+| 確認項目 | 内容 |
+| --- | --- |
+| 出力ファイル | `<DB名>_YYYYmmddTHHMMSSZ.sql.gz` |
+| 権限と検証 | `0600` で作成し、生成後に gzip 形式を検証 |
+| 復元先の DB 名 | ダンプに記録されたバックアップ時の DB 名を使用 |
 
-## 更新時の扱い
+バックアップ処理は MySQL コンテナだけを起動し、`mysqldump --single-transaction` で InnoDB の一貫したスナップショットを取得します。
 
-大学資産管理番号に対応した版では、`sudo limsctl restart`（または `start`）でMySQLの起動後、APIの起動前に備品マスタへ任意の番号列と一意インデックスを追加します。既存の備品は番号未設定のまま引き継ぎます。新規環境および適用済みの環境ではこの更新をスキップします。
+## 更新
 
-`postinst` はユーザー作成、ディレクトリ作成、案内表示だけを行い、コンテナ起動・DB初期化・migrationは実行しません。更新後は `sudo limsctl restart` を実行します。既存の `/etc/lims/lims.env` は更新で上書きせず、従来の `root` 接続設定も維持します。既存DBの初期管理者は更新で自動変更されないため、旧版から更新した環境では `sudo limsctl inituser sys-super-admin` を実行して初期管理者パスワードを再発行してください。別ユーザーの作成または復旧が必要な場合は、`sudo limsctl inituser <ユーザー名>` を実行します。
+### 1. パッケージ更新後に再起動する
+
+```bash
+sudo limsctl restart
+```
+
+`postinst` が行うのはユーザー作成、ディレクトリ作成、案内表示のみです。コンテナの起動、DB 初期化、マイグレーションは実行しません。既存の設定ファイルと従来の `root` 接続設定は維持されます。
+
+<details>
+<summary>大学資産管理番号に対応した版での自動更新</summary>
+
+`restart` または `start` を実行すると、MySQL の起動後、API の起動前に、備品マスタへ大学資産管理番号の列（入力任意）と一意インデックスを追加します。
+
+既存の備品は番号未設定のまま引き継ぎます。新規環境と適用済みの環境では、この処理をスキップします。
+
+</details>
+
+### 2. 旧版から更新した場合は初期管理者のパスワードを再発行する
+
+既存 DB の初期管理者は自動で変更されません。次のコマンドを実行し、確認入力後に一度だけ表示される一時パスワードを控えてください。
+
+```bash
+sudo limsctl inituser sys-super-admin
+```
+
+## 管理者の復旧
+
+> **実行前に対象のユーザー名を確認してください。**  
+> 確認入力後、指定アカウントを作成または有効化し、既存のグループとロールを維持したまま `super_admin` を追加します。
+
+初期管理者の復旧には次のコマンドを使用します。別の管理者を作成・復旧する場合は、`sys-super-admin` を対象のユーザー名に置き換えてください。
+
+```bash
+sudo limsctl inituser sys-super-admin
+```
+
+新しい一時パスワードは **一度だけ** 表示されます。その場で控えてください。
+
+## 実行構成
+
+`limsctl` は `/etc/lims/lims.env` を読み込み、`/usr/share/lims/docker-compose.yml` で 3 つのコンテナを管理します。
+
+| コンテナ | 役割 | ホスト公開ポート（既定値） |
+| --- | --- | --- |
+| `frontend` | nginx で静的画面を配信。`/api/` と `/swagger/` を `backend` に中継 | `80`（`LIMS_HTTP_PORT`） |
+| `backend` | パッケージ内の静的 Go バイナリを実行して API を提供 | `8443`（`LIMS_BACKEND_PORT`） |
+| `db` | MySQL 8.0。ホストの `/var/lib/lims/mysql` にデータを保存 | — |
+
+> **棚卸用ハンドヘルド端末などが API に直接接続する場合**  
+> サーバーのファイアウォールで、API ポート（既定 `8443/TCP`）への接続元を必要なネットワークに限定してください。
+
+## パッケージの削除
+
+`remove` と `purge` のどちらを実行しても、**MySQL データは残ります**。既定の保存先は `/var/lib/lims/mysql` です。
