@@ -1,69 +1,51 @@
 # LIMS 備品管理システム
 
-Ubuntu 24.04以降へDebianパッケージとして導入する備品管理システムです。通常運用ではDocker ComposeやMySQLを直接操作せず、`limsctl` を使用します。
+## システム概要
 
-## 導入
+LIMSは、研究室の備品を管理番号で登録・検索し、貸出・返却・廃棄の履歴を記録するシステムです。ブラウザで備品の所在地や在庫数を確認でき、棚卸時の確認者と確認日時も記録できます。サーバーにはDebianパッケージを導入し、日常の保守には管理コマンド `limsctl` を使います。
 
-APTリポジトリ公開後の導入手順です。
+## インストール方法
 
-```bash
-sudo apt update
-sudo apt install lims-system
-sudo limsctl init
-```
+対象はUbuntu 24.04以降のamd64サーバーです。管理者権限（`sudo`）で作業します。
 
-`init` は初回のみ、設定の作成、MySQLの初期化、初期管理者の発行、backend/frontendの起動、OS起動時の自動起動を行います。最初にMySQL root用とアプリ用DBユーザーの認証情報を「自動生成」または「手入力」から選択します。自動生成を明示する場合は `sudo limsctl init --db-credentials auto`、手入力する場合は `sudo limsctl init --db-credentials manual` を実行してください。
+1. [GitHub Releases](https://github.com/koki0423/LabInfrastructureManagementSystem/releases) で導入するalpha版を選び、その版の `lims-system_…_amd64.deb` と `SHA256SUMS` をサーバー上の同じ空のディレクトリに保存します。
+2. 保存先に移動し、ダウンロードした `.deb` のファイル名が `SHA256SUMS` に記載された名前と一致することを確認します。名前が異なる場合は `.deb` を記載どおりに改名してください。次のコマンドはチェックサムが一致したときにインストールを続行します。
 
-初期化の最後に表示される初期管理者の一時パスワードは再表示できないため、安全な場所に記録してください。DB認証情報は `/etc/lims/lims.env` にだけ保存され、画面やログには表示しません。初期化済みの場合は既存の設定・認証情報・データを変更せず終了します。
+   ```bash
+   sha256sum -c SHA256SUMS && sudo apt update && sudo apt install ./lims-system_*_amd64.deb
+   ```
 
-管理コマンドは以下です。
+3. 初回セットアップを実行します。
 
-```bash
-sudo limsctl start
-sudo limsctl stop
-sudo limsctl restart
-sudo limsctl status
-sudo limsctl logs
-sudo limsctl inituser <ユーザー名>
-```
+   ```bash
+   sudo limsctl init
+   ```
 
-`inituser` は、初期パスワードを失った場合などにroot権限の運用者が管理者を復旧するためのコマンドです。指定ユーザーを作成または有効化し、`super_admin` 権限と新しい一時パスワードを付与します。同名アカウントがある場合は既存のグループ・ロールを保持したままパスワードを再発行します。
+   DB認証情報の設定を求められたら「自動生成」または「手入力」を選びます。初期管理者 `sys-super-admin` の一時パスワードが表示されたら、その場で安全な場所に記録してください。セットアップが完了するとサービスが起動し、OS起動時の自動起動も有効になります。
 
-旧版から更新した環境では、`sudo limsctl inituser sys-super-admin` を実行して既存の初期管理者パスワードを再発行してください。
+4. `sudo limsctl status` で稼働状態を確認します。ブラウザで `http://サーバーのアドレス/` を開き、メインメニューが表示されることを確認してください。
 
-パッケージの削除や更新では `/var/lib/lims/mysql` のMySQLデータを削除しません。
+## システムの保守方法
 
-## 管理者による備品マスタ編集
+| 目的 | 操作 |
+| --- | --- |
+| 状態・ログを確認する | `sudo limsctl status`、`sudo limsctl logs` |
+| 起動・停止・再起動する | `sudo limsctl start`、`sudo limsctl stop`、`sudo limsctl restart` |
+| DBをバックアップする | `sudo limsctl backup /mnt/backup/lims`（保存先は既存の書き込み可能なディレクトリの絶対パスに置き換える） |
+| 初期管理者のパスワードを再発行する | `sudo limsctl inituser sys-super-admin` を実行し、表示された新しい一時パスワードを保管する |
 
-`assets.admin` 権限を持つ管理者は、管理者メニューの「マスタ編集」から備品名、個体のシリアル番号、備品ジャンルを編集できます。ジャンルを変更すると、管理番号の先頭コードだけが新ジャンルのコードへ置き換わり、登録日・採番部分は維持されます。
+**パッケージの更新**では、DBをバックアップしてから、新版の `.deb` と `SHA256SUMS` を同じディレクトリに保存し、インストール方法の手順2を実行します。更新後は `sudo limsctl restart` で再起動し、`sudo limsctl status` で稼働状態を確認してください。既存データの引き継ぎや旧版の管理者アカウントの扱いは[運用手順](docs/operations.md)を参照してください。
 
-管理番号が変わった備品では、現物に貼り付けた旧ラベルを使用できません。更新後にラベルを再発行してください。貸出・廃棄の履歴には、処理当時の管理番号が保持されます。
+## リポジトリ構成
 
-大学の赤ラベルがある備品は、マスタ編集で「大学資産管理番号」を登録します。研究室管理番号1件につき1番号を登録でき、空欄にして保存すると解除できます。番号は先頭ゼロや英字の大小を含めて照合します。「備品参照・編集」の詳細条件で大学番号を入力すると、研究室管理番号と保管場所を確認できます。
+| ディレクトリ | 役割 | 詳細資料 |
+| --- | --- | --- |
+| `backend/` | GoとMySQLによる備品管理API | [バックエンド概要](docs/backend.md) |
+| `frontend/` | ブラウザで使う備品管理画面 | [フロントエンド概要](docs/frontend.md) |
+| `deploy/` | Docker Compose、nginx、DB初期化・更新SQL | [デプロイ構成](docs/deploy.md)・[現行DBスキーマ](deploy/DB/init/lims-init.sql) |
+| `packaging/` | Debianパッケージとsystemdサービスの定義 | [パッケージのビルドと検証](docs/packaging.md) |
+| `scripts/` | 管理コマンドとビルドスクリプト | [スクリプト一覧](docs/scripts.md) |
+| `.github/` | GitHub ActionsとDependabotの設定 | [GitHubでのビルド・配布](docs/github.md) |
+| `docs/` | 運用・リリース手順、構成・設計資料 | [ドキュメント一覧](docs/README.md) |
 
-## ローカルでのパッケージ生成
-
-Docker Engineを起動したLinux、WSL、またはDocker Desktopから実行します。
-
-```bash
-bash scripts/build-deb.sh
-```
-
-ビルド専用コンテナ内でGoバイナリと`.deb`を生成します。成果物は `dist/` に出力されます。詳細な検証手順は [docs/operations.md](docs/operations.md) を参照してください。
-
-`vX.Y.Z-alpha.N` タグをcheckoutした状態で実行すると、タグから `X.Y.Z~alpha.N` を自動設定してパッケージ名へ反映します。タグ外でのビルドは changelog の既定版番号を使用します。任意のalpha版番号を明示する場合は、`DEB_VERSION=1.2.3~alpha.4 bash scripts/build-deb.sh` のように指定できます。
-
-alpha版のGitHub Release手順は [docs/release.md](docs/release.md) を参照してください。
-
-## ドキュメント
-
-運用手順、リリース手順、設計資料、旧バージョンのDB仕様は [docs/README.md](docs/README.md) に集約しています。
-
-## 構成
-
-- `frontend/`: 静的フロントエンド
-- `backend/`: Go/MySQL API
-- `deploy/`: Docker Compose、nginx、初期設定
-- `packaging/debian/`: Debianパッケージ定義
-- `scripts/`: `limsctl` とビルド補助スクリプト
-- `docs/`: 運用・パッケージ資料
+各版の機能追加や修正内容は[変更履歴](revision_history.md)を参照してください。

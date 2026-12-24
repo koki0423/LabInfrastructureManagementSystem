@@ -1,5 +1,4 @@
--- LIMS v2 schema initialization
--- Current monorepo initialization schema. Derived from lims_v1-init.sql and extended with group/role authorization.
+-- LIMS schema and initial data for new installations.
 
 SET NAMES utf8mb4;
 SET @OLD_TIME_ZONE = @@TIME_ZONE;

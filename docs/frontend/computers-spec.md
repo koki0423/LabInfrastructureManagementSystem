@@ -6,8 +6,8 @@
 - 対象システム: `LIMS-back` バックエンド API
 - 対象コード基準日: 2026-06-27
 - 関連文書:
-  - [backend-design-spec.md](./backend-design-spec.md)
-  - [api-detailed-spec.md](./api-detailed-spec.md)
+  - [バックエンド概要](../backend.md)
+  - [計算機APIのルート定義とハンドラー](../../backend/internal/asset_mgmt/computers/handler.go)
 
 本書は、計算機管理モジュールの API、入出力データ、業務ルール、フロントエンド実装時の注意点を整理した専用仕様書である。
 
